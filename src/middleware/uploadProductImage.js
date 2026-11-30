@@ -1,5 +1,5 @@
 const multer = require("multer");
-const { errorResponse } = require("../utils/response");
+const { errorResponse } = require("../utils/response.js");
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);

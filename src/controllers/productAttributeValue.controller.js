@@ -1,5 +1,5 @@
-const ProductAttributeValue = require("../models/ProductAttributeValue");
-const { successResponse, errorResponse } = require("../utils/response");
+const ProductAttributeValue = require("../models/ProductAttributeValue.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createProductAttributeValue = async (req, res) => {
   try {

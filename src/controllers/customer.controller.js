@@ -1,11 +1,11 @@
-const Customer = require("../models/Customer");
+const Customer = require("../models/Customer.js");
 
-const generateCounter = require("../utils/generateCounter");
+const generateCounter = require("../utils/generateCounter.js");
 
 const {
   successResponse,
   errorResponse,
-} = require("../utils/response");
+} = require("../utils/response.js");
 
 // Create Customer
 const createCustomer = async (req, res) => {

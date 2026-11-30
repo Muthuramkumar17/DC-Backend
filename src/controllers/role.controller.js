@@ -1,6 +1,6 @@
-const Role = require("../models/Role");
+const Role = require("../models/Role.js");
 
-const { successResponse, errorResponse } = require("../utils/response");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 // Create Role
 const createRole = async (req, res) => {

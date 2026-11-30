@@ -1,6 +1,6 @@
 const express = require("express");
 
-const auth = require("../middleware/auth");
+const auth = require("../middleware/auth.js");
 
 const {
   createCustomer,
@@ -8,7 +8,7 @@ const {
   getCustomerById,
   updateCustomer,
   deleteCustomer,
-} = require("../controllers/customer.controller");
+} = require("../controllers/customer.controller.js");
 
 const router = express.Router();
 

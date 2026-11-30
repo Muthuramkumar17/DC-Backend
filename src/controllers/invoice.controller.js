@@ -1,6 +1,6 @@
-const Invoice = require("../models/Invoice");
-const generateCounter = require("../utils/generateCounter");
-const { successResponse, errorResponse } = require("../utils/response");
+const Invoice = require("../models/Invoice.js");
+const generateCounter = require("../utils/generateCounter.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createInvoice = async (req, res) => {
   try {

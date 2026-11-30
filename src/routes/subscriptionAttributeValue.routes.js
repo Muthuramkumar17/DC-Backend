@@ -1,6 +1,6 @@
 const express = require("express");
-const auth = require("../middleware/auth");
-const { createSubscriptionAttributeValue, getSubscriptionAttributeValues, getSubscriptionAttributeValueById, updateSubscriptionAttributeValue, deleteSubscriptionAttributeValue } = require("../controllers/subscriptionAttributeValue.controller");
+const auth = require("../middleware/auth.js");
+const { createSubscriptionAttributeValue, getSubscriptionAttributeValues, getSubscriptionAttributeValueById, updateSubscriptionAttributeValue, deleteSubscriptionAttributeValue } = require("../controllers/subscriptionAttributeValue.controller.js");
 
 const router = express.Router();
 router.post("/", auth, createSubscriptionAttributeValue);

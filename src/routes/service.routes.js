@@ -1,6 +1,6 @@
 const express = require("express");
-const auth = require("../middleware/auth");
-const { createService, getServices, getServiceById, updateService, deleteService } = require("../controllers/service.controller");
+const auth = require("../middleware/auth.js");
+const { createService, getServices, getServiceById, updateService, deleteService } = require("../controllers/service.controller.js");
 
 const router = express.Router();
 router.post("/", auth, createService);

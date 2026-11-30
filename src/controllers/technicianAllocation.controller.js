@@ -1,6 +1,6 @@
-const TechnicianAllocation = require("../models/TechnicianAllocation");
-const Technician = require("../models/Technician");
-const { successResponse, errorResponse } = require("../utils/response");
+const TechnicianAllocation = require("../models/TechnicianAllocation.js");
+const Technician = require("../models/Technician.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createTechnicianAllocation = async (req, res) => {
   try {

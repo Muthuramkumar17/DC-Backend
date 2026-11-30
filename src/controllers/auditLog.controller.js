@@ -1,5 +1,5 @@
-const AuditLog = require("../models/AuditLog");
-const { successResponse, errorResponse } = require("../utils/response");
+const AuditLog = require("../models/AuditLog.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createAuditLog = async (req, res) => {
   try {

@@ -1,6 +1,6 @@
-const ProductVariant = require("../models/ProductVariant");
-const generateVariantKey = require("../utils/generateVariantKey");
-const { successResponse, errorResponse } = require("../utils/response");
+const ProductVariant = require("../models/ProductVariant.js");
+const generateVariantKey = require("../utils/generateVariantKey.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 const createProductVariant = async (req, res) => { try { return successResponse(res, await ProductVariant.create({ ...req.body, variantKey: generateVariantKey(req.body.variantCombination), createdBy: req.user?.userId || null }), "Variant created successfully", 201); } catch (error) { return errorResponse(res, error.message); } };
 const getProductVariants = async (req, res) => { try { return successResponse(res, await ProductVariant.find(req.query.productId ? { productId: req.query.productId } : {}).sort({ createdAt: -1 }), "Variants fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };
 const getProductVariantById = async (req, res) => { try { const item = await ProductVariant.findById(req.params.id); if (!item) return errorResponse(res, "ProductVariant not found", 404); return successResponse(res, item, "Variant fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };

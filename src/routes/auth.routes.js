@@ -4,9 +4,9 @@ const {
   register,
   login,
   getProfile,
-} = require("../controllers/auth.controller");
+} = require("../controllers/auth.controller.js");
 
-const auth = require("../middleware/auth");
+const auth = require("../middleware/auth.js");
 
 const router = express.Router();
 

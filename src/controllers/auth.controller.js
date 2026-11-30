@@ -1,11 +1,11 @@
 const jwt = require("jsonwebtoken");
 
-const User = require("../models/User");
+const User = require("../models/User.js");
 
 const {
   successResponse,
   errorResponse,
-} = require("../utils/response");
+} = require("../utils/response.js");
 
 const register = async (req, res) => {
   try {

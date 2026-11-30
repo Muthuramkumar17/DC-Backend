@@ -1,13 +1,13 @@
-const TimeSlot = require("../models/TimeSlot");
-const Order = require("../models/Order");
-const ProductVariant = require("../models/ProductVariant");
-const { successResponse, errorResponse } = require("../utils/response");
+const TimeSlot = require("../models/TimeSlot.js");
+const Order = require("../models/Order.js");
+const ProductVariant = require("../models/ProductVariant.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 const {
   collectBookedIntervals,
   getConflictingBookings,
   parseTimeToMinutes,
   splitTimeSlot,
-} = require("../utils/orderSchedule");
+} = require("../utils/orderSchedule.js");
 
 const getIstNow = () => {
   const now = new Date();

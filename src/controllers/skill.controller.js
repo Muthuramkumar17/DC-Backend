@@ -1,5 +1,5 @@
-const Skill = require("../models/Skill");
-const { successResponse, errorResponse } = require("../utils/response");
+const Skill = require("../models/Skill.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createSkill = async (req, res) => {
   try {

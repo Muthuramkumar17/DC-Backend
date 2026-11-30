@@ -1,6 +1,6 @@
-const ServiceSchedule = require("../models/ServiceSchedule");
-const generateCounter = require("../utils/generateCounter");
-const { successResponse, errorResponse } = require("../utils/response");
+const ServiceSchedule = require("../models/ServiceSchedule.js");
+const generateCounter = require("../utils/generateCounter.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createServiceSchedule = async (req, res) => {
   try {

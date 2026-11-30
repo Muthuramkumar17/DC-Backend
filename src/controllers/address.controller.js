@@ -1,9 +1,9 @@
-const Address = require("../models/Address");
+const Address = require("../models/Address.js");
 
 const {
   successResponse,
   errorResponse,
-} = require("../utils/response");
+} = require("../utils/response.js");
 
 // Create Address
 const createAddress = async (req, res) => {

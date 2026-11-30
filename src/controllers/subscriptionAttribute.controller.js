@@ -1,5 +1,5 @@
-const SubscriptionAttribute = require("../models/SubscriptionAttribute");
-const { successResponse, errorResponse } = require("../utils/response");
+const SubscriptionAttribute = require("../models/SubscriptionAttribute.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createSubscriptionAttribute = async (req, res) => {
   try {

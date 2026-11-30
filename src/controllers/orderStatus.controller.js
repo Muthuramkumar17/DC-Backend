@@ -1,5 +1,5 @@
-const OrderStatus = require("../models/OrderStatus");
-const { successResponse, errorResponse } = require("../utils/response");
+const OrderStatus = require("../models/OrderStatus.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const DEFAULT_ORDER_STATUSES = [
   {
