@@ -1,19 +1,16 @@
-const mongoose = require('mongoose');
-const sequentialIdPlugin = require('../config/sequentialId');
+const mongoose = require("mongoose");
 
 const paymentMethodSchema = new mongoose.Schema(
   {
-    paymentMethodId: { type: String, required: true, unique: true },
-    paymentMethodName: { type: String, required: true, trim: true },
+    methodName: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, default: null },
+    displayOrder: { type: Number, default: 0 },
     isActive: { type: Boolean, default: true },
-    createdAt: { type: Date },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    updatedAt: { type: Date },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
-sequentialIdPlugin(paymentMethodSchema, { field: 'paymentMethodId', prefix: 'PMT' });
+module.exports = mongoose.model("PaymentMethod", paymentMethodSchema);
 
-module.exports = mongoose.models.PaymentMethod || mongoose.model('PaymentMethod', paymentMethodSchema);

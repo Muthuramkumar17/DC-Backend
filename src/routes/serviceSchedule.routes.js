@@ -1,0 +1,10 @@
+const express = require("express");
+const auth = require("../middleware/auth");
+const { createServiceSchedule, getServiceSchedules, getServiceScheduleById, updateServiceSchedule, deleteServiceSchedule } = require("../controllers/serviceSchedule.controller");
+const router = express.Router();
+router.post("/", auth, createServiceSchedule);
+router.get("/", auth, getServiceSchedules);
+router.get("/:id", auth, getServiceScheduleById);
+router.put("/:id", auth, updateServiceSchedule);
+router.delete("/:id", auth, deleteServiceSchedule);
+module.exports = router;

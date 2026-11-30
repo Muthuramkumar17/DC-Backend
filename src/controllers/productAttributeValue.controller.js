@@ -1,0 +1,46 @@
+const ProductAttributeValue = require("../models/ProductAttributeValue");
+const { successResponse, errorResponse } = require("../utils/response");
+
+const createProductAttributeValue = async (req, res) => {
+  try {
+    const item = await ProductAttributeValue.create({
+      ...req.body,
+      createdBy: req.user?.userId || null,
+    });
+    return successResponse(res, item, "ProductAttributeValue created successfully", 201);
+  } catch (error) { return errorResponse(res, error.message); }
+};
+
+const getProductAttributeValues = async (req, res) => {
+  try {
+    const items = await ProductAttributeValue.find().sort({ createdAt: -1 });
+    return successResponse(res, items, "ProductAttributeValues fetched successfully");
+  } catch (error) { return errorResponse(res, error.message); }
+};
+
+const getProductAttributeValueById = async (req, res) => {
+  try {
+    const item = await ProductAttributeValue.findById(req.params.id);
+    if (!item) return errorResponse(res, "ProductAttributeValue not found", 404);
+    return successResponse(res, item, "ProductAttributeValue fetched successfully");
+  } catch (error) { return errorResponse(res, error.message); }
+};
+
+const updateProductAttributeValue = async (req, res) => {
+  try {
+    const item = await ProductAttributeValue.findByIdAndUpdate(req.params.id, { ...req.body, updatedBy: req.user?.userId || null }, { new: true, runValidators: true });
+    if (!item) return errorResponse(res, "ProductAttributeValue not found", 404);
+    return successResponse(res, item, "ProductAttributeValue updated successfully");
+  } catch (error) { return errorResponse(res, error.message); }
+};
+
+const deleteProductAttributeValue = async (req, res) => {
+  try {
+    const item = await ProductAttributeValue.findByIdAndUpdate(req.params.id, { isActive: false, updatedBy: req.user?.userId || null }, { new: true });
+    if (!item) return errorResponse(res, "ProductAttributeValue not found", 404);
+    return successResponse(res, item, "ProductAttributeValue deleted successfully");
+  } catch (error) { return errorResponse(res, error.message); }
+};
+
+module.exports = { createProductAttributeValue, getProductAttributeValues, getProductAttributeValueById, updateProductAttributeValue, deleteProductAttributeValue };
+

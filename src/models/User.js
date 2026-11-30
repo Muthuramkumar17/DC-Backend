@@ -1,22 +1,76 @@
-const mongoose = require('mongoose');
-const sequentialIdPlugin = require('../config/sequentialId');
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
 
 const userSchema = new mongoose.Schema(
   {
-    userId: { type: String, required: true, unique: true },
-    userName: { type: String, required: true, trim: true },
-    email: { type: String, required: true, unique: true, trim: true, lowercase: true },
-    passwordHash: { type: String, required: true, select: false },
-    roleReference: { type: mongoose.Schema.Types.ObjectId, ref: 'Role', default: null },
-    isActive: { type: Boolean, default: true },
-    createdAt: { type: Date },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    updatedAt: { type: Date },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+    },
+
+    password: {
+      type: String,
+      required: true,
+      select: false,
+    },
+
+    roleId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Role",
+      required: true,
+    },
+
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    versionKey: false,
+  }
 );
 
-sequentialIdPlugin(userSchema, { field: 'userId', prefix: 'USR' });
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) {
+    return;
+  }
 
-module.exports = mongoose.models.User || mongoose.model('User', userSchema);
+  this.password = await bcrypt.hash(
+    this.password,
+    10
+  );
+});
+
+userSchema.methods.comparePassword =
+  async function (password) {
+    return bcrypt.compare(
+      password,
+      this.password
+    );
+  };
+
+module.exports = mongoose.model(
+  "User",
+  userSchema
+);

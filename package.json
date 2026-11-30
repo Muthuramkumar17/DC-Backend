@@ -1,33 +1,26 @@
 {
-  "name": "deep-cleaning-backend",
+  "name": "backend",
   "version": "1.0.0",
-  "description": "Jolly Home Needs Backend API",
-  "main": "server.js",
+  "description": "",
+  "main": "index.js",
   "scripts": {
-    "dev": "nodemon server.js",
-    "start": "node server.js",
-    "seed": "node scripts/seedDatabase.js"
+    "dev": "nodemon src/server.js",
+    "seed": "node src/seeders/Seed.js",
+    "start": "node src/server.js"
   },
-  "keywords": [
-    "express",
-    "mongoose",
-    "mongodb",
-    "booking",
-    "cleaning-service"
-  ],
-  "license": "ISC",
+  "keywords": [],
+  "type": "commonjs",
   "dependencies": {
-    "bcryptjs": "^2.4.3",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2.8.5",
-    "dotenv": "^16.6.1",
-    "express": "^5.2.1",
-    "jsonwebtoken": "^9.0.2",
-    "mongodb": "^7.6.0",
-    "mongoose": "^8.24.4",
-    "ulid": "^3.0.2"
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongodb": "^7.9.1",
+    "mongoose": "^9.13.1",
+    "multer": "^2.5.0"
   },
   "devDependencies": {
-    "nodemon": "^3.1.4"
+    "nodemon": "^3.1.14"
   }
 }

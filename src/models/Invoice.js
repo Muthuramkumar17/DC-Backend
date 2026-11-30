@@ -1,30 +1,39 @@
-const mongoose = require('mongoose');
+const mongoose = require("mongoose");
 
 const invoiceSchema = new mongoose.Schema(
   {
     invoiceNumber: { type: String, required: true, unique: true, trim: true },
-    customerReference: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
-    bookingReference: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', required: true },
-    servicePaymentReference: { type: mongoose.Schema.Types.ObjectId, ref: 'ServicePayment', unique: true, sparse: true, default: null },
-    amount: { type: Number, required: true },
-    isPending: { type: Boolean, default: true },
-    isCompleted: { type: Boolean, default: false },
-    isCancelled: { type: Boolean, default: false },
-    isActive: { type: Boolean, default: true },
-    createdAt: { type: Date },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    updatedAt: { type: Date },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    invoiceType: { type: String, required: true, enum: ["ORDER", "SERVICE", "SUBSCRIPTION"] },
+    orderId: { type: mongoose.Schema.Types.ObjectId, ref: "Order" },
+    serviceId: { type: mongoose.Schema.Types.ObjectId, ref: "Service" },
+    subscriptionId: { type: mongoose.Schema.Types.ObjectId, ref: "Subscription" },
+    customerId: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", required: true },
+    billingAddressSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
+    invoiceItems: [{
+      description: { type: String, required: true },
+      variantDescription: { type: String, default: null },
+      quantity: { type: Number, required: true },
+      unitPrice: { type: Number, required: true },
+      discount: { type: Number, default: 0 },
+      taxableAmount: { type: Number, required: true },
+      taxAmount: { type: Number, default: 0 },
+      lineTotal: { type: Number, required: true },
+    }],
+    subtotal: { type: Number, required: true },
+    discount: { type: Number, default: 0 },
+    taxableAmount: { type: Number, required: true },
+    taxAmount: { type: Number, required: true },
+    totalAmount: { type: Number, required: true },
+    amountPaid: { type: Number, default: 0 },
+    balanceDue: { type: Number, required: true },
+    status: { type: String, default: "UNPAID" },
+    issuedAt: { type: Date, default: null },
+    dueDate: { type: Date, default: null },
+    notes: { type: String, default: null },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
-invoiceSchema.index({ bookingReference: 1 }, { unique: true });
-invoiceSchema.pre('validate', function validateLifecycle(next) {
-  if ([this.isPending, this.isCompleted, this.isCancelled].filter(Boolean).length !== 1) {
-    return next(new Error('Exactly one invoice lifecycle state must be true'));
-  }
-  return next();
-});
-
-module.exports = mongoose.models.Invoice || mongoose.model('Invoice', invoiceSchema);
+module.exports = mongoose.model("Invoice", invoiceSchema);

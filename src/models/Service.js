@@ -1,0 +1,17 @@
+const mongoose = require("mongoose");
+
+const serviceSchema = new mongoose.Schema(
+  {
+    serviceName: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, default: null },
+    imageUrl: { type: String, default: null },
+    displayOrder: { type: Number, default: 0, min: 0 },
+    isActive: { type: Boolean, default: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  },
+  { timestamps: true, versionKey: false }
+);
+
+module.exports = mongoose.model("Service", serviceSchema);
+
