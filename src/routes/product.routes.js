@@ -1,0 +1,14 @@
+const express = require("express");
+const auth = require("../middleware/auth");
+const uploadProductImage = require("../middleware/uploadProductImage");
+const { createProduct, getProducts, getCatalogOptions, getProductOptions, getProductById, getProductImage, updateProduct, deleteProduct } = require("../controllers/product.controller");
+const router = express.Router();
+router.get("/:id/image/:imageId", getProductImage);
+router.post("/", auth, uploadProductImage, createProduct);
+router.get("/catalog-options", auth, getCatalogOptions);
+router.get("/", auth, getProducts);
+router.get("/:id/options", auth, getProductOptions);
+router.get("/:id", auth, getProductById);
+router.put("/:id", auth, uploadProductImage, updateProduct);
+router.delete("/:id", auth, deleteProduct);
+module.exports = router;

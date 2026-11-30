@@ -1,23 +1,61 @@
-const mongoose = require('mongoose');
-const sequentialIdPlugin = require('../config/sequentialId');
+const mongoose = require("mongoose");
 
 const roleSchema = new mongoose.Schema(
   {
-    roleId: { type: String, required: true, unique: true },
-    roleName: { type: String, required: true, unique: true, trim: true },
-    canRead: { type: Boolean, default: true },
-    canWrite: { type: Boolean, default: false },
-    canUpdate: { type: Boolean, default: false },
-    canDelete: { type: Boolean, default: false },
-    isActive: { type: Boolean, default: true },
-    createdAt: { type: Date },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    updatedAt: { type: Date },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    roleName: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true
+    },
+
+    description: {
+      type: String,
+      trim: true,
+      default: null
+    },
+
+    canView: {
+      type: Boolean,
+      default: false
+    },
+
+    canCreate: {
+      type: Boolean,
+      default: false
+    },
+
+    canUpdate: {
+      type: Boolean,
+      default: false
+    },
+
+    canDelete: {
+      type: Boolean,
+      default: false
+    },
+
+    isActive: {
+      type: Boolean,
+      default: true
+    },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null
+    }
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    versionKey: false
+  }
 );
 
-sequentialIdPlugin(roleSchema, { field: 'roleId', prefix: 'ROL' });
-
-module.exports = mongoose.models.Role || mongoose.model('Role', roleSchema);
+module.exports = mongoose.model("Role", roleSchema);

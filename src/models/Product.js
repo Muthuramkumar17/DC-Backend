@@ -1,0 +1,75 @@
+const mongoose = require("mongoose");
+
+const productSchema = new mongoose.Schema(
+  {
+    productCode: {
+      type: String,
+      unique: true,
+      trim: true,
+    },
+
+    productName: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
+    description: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+
+    requiresSiteVisit: {
+      type: Boolean,
+      default: false,
+    },
+
+    imageUrl: {
+      type: String,
+      default: null,
+    },
+
+    imageFileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+
+    imageContentType: {
+      type: String,
+      enum: ["image/jpeg", "image/png", "image/webp", null],
+      default: null,
+    },
+
+    displayOrder: {
+      type: Number,
+      default: 0,
+    },
+
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+    versionKey: false,
+  }
+);
+
+module.exports = mongoose.model(
+  "Product",
+  productSchema
+);

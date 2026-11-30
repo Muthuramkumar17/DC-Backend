@@ -1,46 +1,18 @@
-const mongoose = require('mongoose');
-const sequentialIdPlugin = require('../config/sequentialId');
+const mongoose = require("mongoose");
 
 const customerSchema = new mongoose.Schema(
   {
-    customerId: { type: String, required: true, unique: true },
-    name: {
-      type: String,
-      required: true,
-      trim: true,
-      minlength: [2, 'name must contain at least 2 characters'],
-      maxlength: [100, 'name must not exceed 100 characters'],
-      validate: {
-        validator(value) {
-          return typeof value === 'string' && /^[\p{L} ]+$/u.test(value);
-        },
-        message: 'name must contain letters and spaces only',
-      },
-    },
-    phoneNumber: {
-      type: String,
-      required: true,
-      trim: true,
-      match: [/^\d{10}$/, 'phoneNumber must contain exactly 10 digits'],
-      unique: true,
-    },
-    address: { type: String, trim: true, default: '' },
-    doorNo: { type: String, trim: true, default: '' },
-    block: { type: String, trim: true, default: '' },
-    apartmentName: { type: String, trim: true, default: '' },
-    landmark: { type: String, trim: true, default: '' },
-    area: { type: String, trim: true, default: '' },
-    city: { type: String, trim: true, default: '' },
-    pincode: { type: String, trim: true, default: '' },
+    customerCode: { type: String, unique: true, trim: true },
+    fullName: { type: String, required: true, trim: true },
+    mobile: { type: String, required: true, trim: true },
+    alternateMobile: { type: String, trim: true, default: null },
+    email: { type: String, lowercase: true, trim: true, default: null },
+    notes: { type: String, trim: true, default: null },
     isActive: { type: Boolean, default: true },
-    createdAt: { type: Date },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    updatedAt: { type: Date },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
-sequentialIdPlugin(customerSchema, { field: 'customerId', prefix: 'CUS' });
-
-module.exports = mongoose.models.Customer || mongoose.model('Customer', customerSchema);
+module.exports = mongoose.model("Customer", customerSchema);
