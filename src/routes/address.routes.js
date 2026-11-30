@@ -1,6 +1,6 @@
 const express = require("express");
 
-const auth = require("../middleware/auth");
+const auth = require("../middleware/auth.js");
 
 const {
   createAddress,
@@ -8,7 +8,7 @@ const {
   getAddressById,
   updateAddress,
   deleteAddress,
-} = require("../controllers/address.controller");
+} = require("../controllers/address.controller.js");
 
 const router = express.Router();
 

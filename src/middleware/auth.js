@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken");
 
 const {
   errorResponse,
-} = require("../utils/response");
+} = require("../utils/response.js");
 
 const auth = async (req, res, next) => {
   try {

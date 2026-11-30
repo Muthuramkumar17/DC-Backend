@@ -1,5 +1,5 @@
-const ProductAttribute = require("../models/ProductAttribute");
-const { successResponse, errorResponse } = require("../utils/response");
+const ProductAttribute = require("../models/ProductAttribute.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 const createProductAttribute = async (req, res) => { try { return successResponse(res, await ProductAttribute.create({ ...req.body, createdBy: req.user?.userId || null }), "Attribute created successfully", 201); } catch (error) { return errorResponse(res, error.message); } };
 const getProductAttributes = async (req, res) => { try { return successResponse(res, await ProductAttribute.find(req.query.productId ? { productId: req.query.productId } : {}).sort({ displayOrder: 1 }), "Attributes fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };
 const getProductAttributeById = async (req, res) => { try { const item = await ProductAttribute.findById(req.params.id); if (!item) return errorResponse(res, "ProductAttribute not found", 404); return successResponse(res, item, "Attribute fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };

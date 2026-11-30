@@ -1,6 +1,6 @@
 const express = require("express");
-const auth = require("../middleware/auth");
-const { createSkill, getSkills, getSkillById, updateSkill, deleteSkill } = require("../controllers/skill.controller");
+const auth = require("../middleware/auth.js");
+const { createSkill, getSkills, getSkillById, updateSkill, deleteSkill } = require("../controllers/skill.controller.js");
 
 const router = express.Router();
 router.post("/", auth, createSkill);

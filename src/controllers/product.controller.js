@@ -1,18 +1,18 @@
 const mongoose = require("mongoose");
-const Product = require("../models/Product");
-const ProductAttribute = require("../models/ProductAttribute");
-const ProductAttributeValue = require("../models/ProductAttributeValue");
-const ProductVariant = require("../models/ProductVariant");
-const ProductPricing = require("../models/ProductPricing");
-const Tax = require("../models/Tax");
-const generateCounter = require("../utils/generateCounter");
-const { successResponse, errorResponse } = require("../utils/response");
+const Product = require("../models/Product.js");
+const ProductAttribute = require("../models/ProductAttribute.js");
+const ProductAttributeValue = require("../models/ProductAttributeValue.js");
+const ProductVariant = require("../models/ProductVariant.js");
+const ProductPricing = require("../models/ProductPricing.js");
+const Tax = require("../models/Tax.js");
+const generateCounter = require("../utils/generateCounter.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 const {
   deleteProductImage,
   findProductImage,
   openProductImage,
   uploadProductImage,
-} = require("../utils/productImageStorage");
+} = require("../utils/productImageStorage.js");
 
 const productImageUrl = (productId, fileId) =>
   `/api/products/${productId}/image/${fileId}`;

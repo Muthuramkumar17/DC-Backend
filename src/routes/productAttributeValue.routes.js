@@ -1,6 +1,6 @@
 const express = require("express");
-const auth = require("../middleware/auth");
-const { createProductAttributeValue, getProductAttributeValues, getProductAttributeValueById, updateProductAttributeValue, deleteProductAttributeValue } = require("../controllers/productAttributeValue.controller");
+const auth = require("../middleware/auth.js");
+const { createProductAttributeValue, getProductAttributeValues, getProductAttributeValueById, updateProductAttributeValue, deleteProductAttributeValue } = require("../controllers/productAttributeValue.controller.js");
 
 const router = express.Router();
 router.post("/", auth, createProductAttributeValue);

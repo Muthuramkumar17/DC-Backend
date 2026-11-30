@@ -1,6 +1,6 @@
 const express = require("express");
-const auth = require("../middleware/auth");
-const { createTechnicianAllocation, getTechnicianAllocations, getTechnicianAllocationById, updateTechnicianAllocation, deleteTechnicianAllocation } = require("../controllers/technicianAllocation.controller");
+const auth = require("../middleware/auth.js");
+const { createTechnicianAllocation, getTechnicianAllocations, getTechnicianAllocationById, updateTechnicianAllocation, deleteTechnicianAllocation } = require("../controllers/technicianAllocation.controller.js");
 
 const router = express.Router();
 router.post("/", auth, createTechnicianAllocation);

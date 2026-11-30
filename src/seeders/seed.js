@@ -2,23 +2,23 @@ require("dotenv").config();
 
 const mongoose = require("mongoose");
 
-const connectDB = require("../config/db");
+const connectDB = require("../config/db.js");
 
-const Role = require("../models/Role");
-const User = require("../models/User");
-const PaymentMethod = require("../models/PaymentMethod");
-const TimeSlot = require("../models/TimeSlot");
-const Skill = require("../models/Skill");
-const Tax = require("../models/Tax");
-const Product = require("../models/Product");
-const ProductAttribute = require("../models/ProductAttribute");
-const ProductAttributeValue = require("../models/ProductAttributeValue");
-const ProductVariant = require("../models/ProductVariant");
-const ProductPricing = require("../models/ProductPricing");
-const generateCounter = require("../utils/generateCounter");
-const generateVariantKey = require("../utils/generateVariantKey");
+const Role = require("../models/Role.js");
+const User = require("../models/User.js");
+const PaymentMethod = require("../models/PaymentMethod.js");
+const TimeSlot = require("../models/TimeSlot.js");
+const Skill = require("../models/Skill.js");
+const Tax = require("../models/Tax.js");
+const Product = require("../models/Product.js");
+const ProductAttribute = require("../models/ProductAttribute.js");
+const ProductAttributeValue = require("../models/ProductAttributeValue.js");
+const ProductVariant = require("../models/ProductVariant.js");
+const ProductPricing = require("../models/ProductPricing.js");
+const generateCounter = require("../utils/generateCounter.js");
+const generateVariantKey = require("../utils/generateVariantKey.js");
 
-const seedData = require("./seedData");
+const seedData = require("./seedData.js");
 
 const upsertSeedItem = (Model, filter, data) =>
   Model.findOneAndUpdate(

@@ -1,5 +1,5 @@
-const Service = require("../models/Service");
-const { successResponse, errorResponse } = require("../utils/response");
+const Service = require("../models/Service.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createService = async (req, res) => {
   try {

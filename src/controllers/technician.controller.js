@@ -1,6 +1,6 @@
-const Technician = require("../models/Technician");
-const generateCounter = require("../utils/generateCounter");
-const { successResponse, errorResponse } = require("../utils/response");
+const Technician = require("../models/Technician.js");
+const generateCounter = require("../utils/generateCounter.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createTechnician = async (req, res) => {
   try {

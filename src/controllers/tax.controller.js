@@ -1,5 +1,5 @@
-const Tax = require("../models/Tax");
-const { successResponse, errorResponse } = require("../utils/response");
+const Tax = require("../models/Tax.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createTax = async (req, res) => {
   try {

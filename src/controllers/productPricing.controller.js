@@ -1,5 +1,5 @@
-const ProductPricing = require("../models/ProductPricing");
-const { successResponse, errorResponse } = require("../utils/response");
+const ProductPricing = require("../models/ProductPricing.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createProductPricing = async (req, res) => {
   try {

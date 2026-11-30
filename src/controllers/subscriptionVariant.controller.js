@@ -1,6 +1,6 @@
-const SubscriptionVariant = require("../models/SubscriptionVariant");
-const generateVariantKey = require("../utils/generateVariantKey");
-const { successResponse, errorResponse } = require("../utils/response");
+const SubscriptionVariant = require("../models/SubscriptionVariant.js");
+const generateVariantKey = require("../utils/generateVariantKey.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createSubscriptionVariant = async (req, res) => {
   try {

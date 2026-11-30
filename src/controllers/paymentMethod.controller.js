@@ -1,5 +1,5 @@
-const PaymentMethod = require("../models/PaymentMethod");
-const { successResponse, errorResponse } = require("../utils/response");
+const PaymentMethod = require("../models/PaymentMethod.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createPaymentMethod = async (req, res) => {
   try {

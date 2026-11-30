@@ -1,25 +1,25 @@
 const mongoose = require("mongoose");
-const Order = require("../models/Order");
-const Address = require("../models/Address");
-const Customer = require("../models/Customer");
-const Product = require("../models/Product");
-const ProductVariant = require("../models/ProductVariant");
-const ProductPricing = require("../models/ProductPricing");
-const Tax = require("../models/Tax");
-const TimeSlot = require("../models/TimeSlot");
-const Technician = require("../models/Technician");
-const OrderStatus = require("../models/OrderStatus");
-const Payment = require("../models/Payment");
-const { ensureDefaultOrderStatuses } = require("./orderStatus.controller");
-const generateCounter = require("../utils/generateCounter");
-const { successResponse, errorResponse } = require("../utils/response");
+const Order = require("../models/Order.js");
+const Address = require("../models/Address.js");
+const Customer = require("../models/Customer.js");
+const Product = require("../models/Product.js");
+const ProductVariant = require("../models/ProductVariant.js");
+const ProductPricing = require("../models/ProductPricing.js");
+const Tax = require("../models/Tax.js");
+const TimeSlot = require("../models/TimeSlot.js");
+const Technician = require("../models/Technician.js");
+const OrderStatus = require("../models/OrderStatus.js");
+const Payment = require("../models/Payment.js");
+const { ensureDefaultOrderStatuses } = require("./orderStatus.controller.js");
+const generateCounter = require("../utils/generateCounter.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 const {
   ORDER_DURATION_MINUTES,
   collectBookedIntervals,
   dateKey,
   getConflictingBookings,
   isValidOrderInterval,
-} = require("../utils/orderSchedule");
+} = require("../utils/orderSchedule.js");
 
 const money = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const checkoutError = (message) => Object.assign(new Error(message), { statusCode: 400 });

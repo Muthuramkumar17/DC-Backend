@@ -1,5 +1,5 @@
-const ServiceAttributeValue = require("../models/ServiceAttributeValue");
-const { successResponse, errorResponse } = require("../utils/response");
+const ServiceAttributeValue = require("../models/ServiceAttributeValue.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createServiceAttributeValue = async (req, res) => {
   try {

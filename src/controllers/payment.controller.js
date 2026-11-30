@@ -1,7 +1,7 @@
-const Payment = require("../models/Payment");
-const Order = require("../models/Order");
-const generateCounter = require("../utils/generateCounter");
-const { successResponse, errorResponse } = require("../utils/response");
+const Payment = require("../models/Payment.js");
+const Order = require("../models/Order.js");
+const generateCounter = require("../utils/generateCounter.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createPayment = async (req, res) => {
   try {

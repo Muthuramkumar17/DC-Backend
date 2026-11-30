@@ -1,6 +1,6 @@
-const ServiceVariant = require("../models/ServiceVariant");
-const generateVariantKey = require("../utils/generateVariantKey");
-const { successResponse, errorResponse } = require("../utils/response");
+const ServiceVariant = require("../models/ServiceVariant.js");
+const generateVariantKey = require("../utils/generateVariantKey.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createServiceVariant = async (req, res) => {
   try {

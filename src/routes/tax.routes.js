@@ -1,6 +1,6 @@
 const express = require("express");
-const auth = require("../middleware/auth");
-const { createTax, getTaxs, getTaxById, updateTax, deleteTax } = require("../controllers/tax.controller");
+const auth = require("../middleware/auth.js");
+const { createTax, getTaxs, getTaxById, updateTax, deleteTax } = require("../controllers/tax.controller.js");
 
 const router = express.Router();
 router.post("/", auth, createTax);

@@ -1,5 +1,5 @@
-const User = require("../models/User");
-const { successResponse, errorResponse } = require("../utils/response");
+const User = require("../models/User.js");
+const { successResponse, errorResponse } = require("../utils/response.js");
 const createUser = async (req, res) => { try { return successResponse(res, await User.create({ ...req.body, createdBy: req.user?.userId || null }), "User created successfully", 201); } catch (error) { return errorResponse(res, error.message); } };
 const getUsers = async (req, res) => { try { return successResponse(res, await User.find().select("-password").sort({ createdAt: -1 }), "Users fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };
 const getUserById = async (req, res) => { try { const item = await User.findById(req.params.id).select("-password"); if (!item) return errorResponse(res, "User not found", 404); return successResponse(res, item, "User fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };

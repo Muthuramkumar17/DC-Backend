@@ -1,6 +1,6 @@
 const express = require("express");
-const auth = require("../middleware/auth");
-const { createPayment, getPayments, getPaymentById, updatePayment, deletePayment } = require("../controllers/payment.controller");
+const auth = require("../middleware/auth.js");
+const { createPayment, getPayments, getPaymentById, updatePayment, deletePayment } = require("../controllers/payment.controller.js");
 
 const router = express.Router();
 router.post("/", auth, createPayment);

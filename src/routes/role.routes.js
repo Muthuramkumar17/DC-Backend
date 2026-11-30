@@ -6,7 +6,7 @@ const {
   getRoleById,
   updateRole,
   deleteRole
-} = require("../controllers/role.controller");
+} = require("../controllers/role.controller.js");
 
 const router = express.Router();
 
