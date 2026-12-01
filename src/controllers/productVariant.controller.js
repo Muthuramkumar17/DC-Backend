@@ -1,7 +1,25 @@
 const ProductVariant = require("../models/ProductVariant.js");
 const generateVariantKey = require("../utils/generateVariantKey.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
-const createProductVariant = async (req, res) => { try { return successResponse(res, await ProductVariant.create({ ...req.body, variantKey: generateVariantKey(req.body.variantCombination), createdBy: req.user?.userId || null }), "Variant created successfully", 201); } catch (error) { return errorResponse(res, error.message); } };
+const createProductVariant = async (req, res) => {
+  try {
+    return successResponse(
+      res,
+      await ProductVariant.create({
+        ...req.body,
+        variantKey: generateVariantKey(req.body.variantCombination),
+        createdBy: req.user?.userId || null,
+      }),
+      "Variant created successfully",
+      201,
+    );
+  } catch (error) {
+    if (error.code === 11000) {
+      return errorResponse(res, "A variant with this combination already exists.", 409);
+    }
+    return errorResponse(res, error.message);
+  }
+};
 const getProductVariants = async (req, res) => { try { return successResponse(res, await ProductVariant.find(req.query.productId ? { productId: req.query.productId } : {}).sort({ createdAt: -1 }), "Variants fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };
 const getProductVariantById = async (req, res) => { try { const item = await ProductVariant.findById(req.params.id); if (!item) return errorResponse(res, "ProductVariant not found", 404); return successResponse(res, item, "Variant fetched successfully"); } catch (error) { return errorResponse(res, error.message); } };
 const updateProductVariant = async (req, res) => { try { const item = await ProductVariant.findByIdAndUpdate(req.params.id, { ...req.body, updatedBy: req.user?.userId || null }, { new: true, runValidators: true }); if (!item) return errorResponse(res, "ProductVariant not found", 404); return successResponse(res, item, "Variant updated successfully"); } catch (error) { return errorResponse(res, error.message); } };

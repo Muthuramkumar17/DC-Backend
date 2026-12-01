@@ -16,7 +16,8 @@ const createInvoice = async (req, res) => {
 
 const getInvoices = async (req, res) => {
   try {
-    const items = await Invoice.find().sort({ createdAt: -1 });
+    const filter = req.query.orderId ? { orderId: req.query.orderId } : {};
+    const items = await Invoice.find(filter).sort({ createdAt: -1 });
     return successResponse(res, items, "Invoices fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };
