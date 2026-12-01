@@ -14,8 +14,16 @@ const Payment = require("../models/Payment.js");
 const { ensureDefaultOrderStatuses } = require("./orderStatus.controller.js");
 const generateCounter = require("../utils/generateCounter.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
-const { createLegacySiteVisitGroup, findFulfillmentGroup } = require("../utils/fulfillmentGroupLookup.js");
+const {
+  createLegacySiteVisitGroup,
+  findFulfillmentGroup,
+  shouldMirrorFulfillmentStatus,
+} = require("../utils/fulfillmentGroupLookup.js");
 const { applySiteVisitQuote } = require("../utils/siteVisitQuote.js");
+const {
+  getSiteVisitStatusForPaymentState,
+  getSiteVisitPaymentStatus,
+} = require("../utils/siteVisitPaymentState.js");
 const {
   groupOrderBuckets,
   allocateCheckoutPayment,
@@ -73,14 +81,18 @@ const reconcileSiteVisitPaymentState = async (order, payments = null) => {
   if (!isSiteVisit || totalAmount <= 0) return { ...order, paidAmount };
 
   const hasQuote = Number(order?.siteVisitReport?.quotedAmount || 0) > 0;
-  const fullyPaid = paidAmount + 0.01 >= totalAmount;
   const currentStatus = String(order.status || "").toUpperCase();
-  const nextStatus = fullyPaid && ["SITE_VISIT_PENDING", "QUOTED", "PAYMENT_PENDING", "COMPLETED"].includes(currentStatus)
-    ? "CONFIRMED"
-    : !fullyPaid && paidAmount > 0 && hasQuote
-      ? "PAYMENT_PENDING"
-      : currentStatus;
-  const nextPaymentStatus = fullyPaid ? "PAID" : paidAmount > 0 ? "PENDING" : order.paymentStatus || "PENDING";
+  const nextStatus = getSiteVisitStatusForPaymentState({
+    status: currentStatus,
+    paidAmount,
+    totalAmount,
+    hasQuote,
+  });
+  const nextPaymentStatus = getSiteVisitPaymentStatus({
+    paidAmount,
+    totalAmount,
+    currentStatus: order.paymentStatus,
+  });
   const nextGroups = (order.fulfillmentGroups || []).map((group) =>
     group.type === "SITE_VISIT" && ["CONFIRMED", "PAYMENT_PENDING"].includes(nextStatus)
       ? { ...group, status: nextStatus }
@@ -606,14 +618,6 @@ const updateOrder = async (req, res) => {
     }
 
     if (req.body.status && req.body.status !== existing.status) {
-      const isSiteVisitOrder = existing.requiresSiteVisit || existing.siteVisitStatus || (existing.fulfillmentGroups || []).some((group) => group.type === "SITE_VISIT");
-      if (
-        isSiteVisitOrder &&
-        req.body.status === "COMPLETED" &&
-        Number(existing.paidAmount ?? existing.amountReceived ?? 0) + 0.01 < Number(existing.totalAmount || 0)
-      ) {
-        return errorResponse(res, "Payment is pending. Complete payment before marking this site visit completed.", 400);
-      }
       await ensureDefaultOrderStatuses();
       const [currentStatusDoc, targetStatusDoc] = await Promise.all([
         existing.status ? OrderStatus.findOne({ code: existing.status, isActive: { $ne: false } }).lean() : null,
@@ -793,14 +797,6 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
     ) {
       return errorResponse(res, "Assign a technician before advancing this fulfillment status.", 400);
     }
-    if (
-      group.type === "SITE_VISIT" &&
-      nextStatusCode === "COMPLETED" &&
-      Number(order.paidAmount ?? order.amountReceived ?? 0) + 0.01 < Number(order.totalAmount || 0)
-    ) {
-      return errorResponse(res, "Payment is pending. Complete payment before marking this site visit completed.", 400);
-    }
-
     const now = new Date();
     if (!isLegacySiteVisitGroup) {
       if (technician) group.technicianId = technician._id;
@@ -820,7 +816,7 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
       order.technicianId = technician._id;
     }
     if (group.type === "SITE_VISIT") order.siteVisitStatus = nextStatusCode;
-    if (isLegacySiteVisitGroup || fulfillmentGroups.length === 1) {
+    if (shouldMirrorFulfillmentStatus(group.type, fulfillmentGroups.length, isLegacySiteVisitGroup)) {
       order.status = nextStatusCode;
       order.technicianId = group.technicianId || null;
       if (currentStatusCode !== nextStatusCode) {
