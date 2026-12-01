@@ -19,7 +19,7 @@ const getIstNow = () => {
 
 const getAvailableTimeSlots = async (req, res) => {
   try {
-    const { date, variantId, duration } = req.query;
+    const { date, variantId, duration, excludeOrderId } = req.query;
     const slots = await TimeSlot.find({ isActive: { $ne: false } }).sort({ startTime: 1 }).lean();
     const requestedDuration = Number(duration);
     const hasExplicitDuration = Number.isFinite(requestedDuration) && requestedDuration > 0;
@@ -45,7 +45,7 @@ const getAvailableTimeSlots = async (req, res) => {
       })
         .select("preferredDeliveryDate preferredTimeSlotId preferredStartTime preferredEndTime siteVisitDate siteVisitTimeSlotId siteVisitStartTime siteVisitEndTime installationDate installationTimeSlotId installationStartTime installationEndTime fulfillmentGroups")
         .lean();
-      bookings = collectBookedIntervals(orders, String(date).slice(0, 10));
+      bookings = collectBookedIntervals(orders, String(date).slice(0, 10), excludeOrderId);
     }
 
     const istNow = getIstNow();

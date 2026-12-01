@@ -68,7 +68,14 @@ const dateKey = (value) => {
   return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 };
 
-const collectBookedIntervals = (orders, targetDate) => {
+const getOrderScheduleType = (order) =>
+  order?.requiresSiteVisit ||
+  order?.siteVisitStatus ||
+  (order?.fulfillmentGroups || []).some((group) => group.type === "SITE_VISIT")
+    ? "SITE_VISIT"
+    : "DELIVERY";
+
+const collectBookedIntervals = (orders, targetDate, excludedOrderId = null) => {
   const bookings = [];
   const addBooking = (date, timeSlotId, startTime, endTime, seen) => {
     if (dateKey(date) !== targetDate || !timeSlotId) return;
@@ -85,6 +92,7 @@ const collectBookedIntervals = (orders, targetDate) => {
   };
 
   for (const order of orders || []) {
+    if (excludedOrderId && String(order._id) === String(excludedOrderId)) continue;
     const seen = new Set();
     addBooking(order.preferredDeliveryDate, order.preferredTimeSlotId, order.preferredStartTime, order.preferredEndTime, seen);
     addBooking(order.siteVisitDate, order.siteVisitTimeSlotId, order.siteVisitStartTime, order.siteVisitEndTime, seen);
@@ -117,6 +125,7 @@ module.exports = {
   collectBookedIntervals,
   dateKey,
   formatTime,
+  getOrderScheduleType,
   getConflictingBookings,
   isValidOrderInterval,
   parseTimeToMinutes,
