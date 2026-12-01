@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: { type: String, required: true, unique: true, trim: true },
+    checkoutGroupId: { type: mongoose.Schema.Types.ObjectId, default: null, index: true },
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", required: true },
     addressId: { type: mongoose.Schema.Types.ObjectId, ref: "Address", required: true },
     preferredDeliveryDate: { type: Date, default: null },
@@ -31,7 +32,14 @@ const orderSchema = new mongoose.Schema(
       timeSlotId: { type: mongoose.Schema.Types.ObjectId, ref: "TimeSlot", required: true },
       startTime: { type: String, default: null, trim: true },
       endTime: { type: String, default: null, trim: true },
+      technicianId: { type: mongoose.Schema.Types.ObjectId, ref: "Technician", default: null },
       status: { type: String, default: "SCHEDULED" },
+      statusHistory: [{
+        status: { type: String, trim: true },
+        changedAt: { type: Date, default: Date.now },
+        changedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        note: { type: String, default: null },
+      }],
     }],
     items: [{
       productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },

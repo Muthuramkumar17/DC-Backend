@@ -98,6 +98,11 @@ module.exports = {
       description: "Maintenance Services",
       displayOrder: 3,
     },
+    {
+      skillName: "Site Visit",
+      description: "On-site assessment and measurement",
+      displayOrder: 4,
+    },
   ],
 
   taxes: [

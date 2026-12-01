@@ -22,7 +22,36 @@ const createPayment = async (req, res) => {
       paymentNumber: generatedCode,
       createdBy: req.user?.userId || null,
     });
-    await Order.findByIdAndUpdate(orderId, { paymentMethod: paymentMethod || order.paymentMethod || null, paymentStatus: isPaid ? "PAID" : "PENDING", amountReceived: nextPaid, paidAmount: nextPaid, balanceAmount: Math.max(0, Number(order.totalAmount || 0) - nextPaid), transactionRef: transactionReference || order.transactionRef || null, updatedBy: req.user?.userId || null });
+    const isSiteVisit = order.requiresSiteVisit || order.siteVisitStatus || (order.fulfillmentGroups || []).some((group) => group.type === "SITE_VISIT");
+    const nextStatus = isSiteVisit
+      ? !isPaid
+        ? "PAYMENT_PENDING"
+        : ["PAYMENT_PENDING", "QUOTED", "COMPLETED"].includes(order.status)
+          ? "CONFIRMED"
+          : order.status
+      : order.status;
+    const paymentUpdate = {
+      paymentMethod: paymentMethod || order.paymentMethod || null,
+      paymentStatus: isPaid ? "PAID" : "PENDING",
+      amountReceived: nextPaid,
+      paidAmount: nextPaid,
+      balanceAmount: Math.max(0, Number(order.totalAmount || 0) - nextPaid),
+      transactionRef: transactionReference || order.transactionRef || null,
+      updatedBy: req.user?.userId || null,
+    };
+    if (isSiteVisit && order.status !== nextStatus) {
+      paymentUpdate.status = nextStatus;
+      paymentUpdate.siteVisitStatus = nextStatus;
+      paymentUpdate.$push = {
+        statusHistory: {
+          status: nextStatus,
+          changedAt: new Date(),
+          changedBy: req.user?.userId || null,
+          note: isPaid ? "Payment completed; site visit is confirmed." : "Partial payment recorded; balance remains pending.",
+        },
+      };
+    }
+    await Order.findByIdAndUpdate(orderId, paymentUpdate);
     return successResponse(res, item, "Payment created successfully", 201);
   } catch (error) { return errorResponse(res, error.message); }
 };

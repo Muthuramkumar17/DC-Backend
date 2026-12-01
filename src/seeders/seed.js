@@ -107,6 +107,14 @@ const seed = async () => {
     }
     console.log("✅ Skills Seeded");
 
+    const installationSkill = await Skill.findOne({
+      skillName: "Installation",
+      isActive: true,
+    });
+    if (!installationSkill) {
+      throw new Error('Active "Installation" skill not found while seeding variants');
+    }
+
     for (const tax of seedData.taxes) {
       await upsertSeedItem(
         Tax,
@@ -238,6 +246,7 @@ const seed = async () => {
             $set: {
               productId: product._id,
               variantCombination,
+              skillIds: [installationSkill._id],
               durationMinutes: variantDurations.get(product.productName),
               isActive: true,
             },
