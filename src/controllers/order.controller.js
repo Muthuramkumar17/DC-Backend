@@ -33,6 +33,7 @@ const {
   ORDER_DURATION_MINUTES,
   collectBookedIntervals,
   dateKey,
+  getOrderScheduleType,
   getConflictingBookings,
   isValidOrderInterval,
 } = require("../utils/orderSchedule.js");
@@ -570,11 +571,19 @@ const updateOrder = async (req, res) => {
         excludedOrderId: existing._id,
       });
 
-      const scheduleType =
-        existing.status === "DRAFT" && existing.requiresSiteVisit ? "SITE_VISIT" : "DELIVERY";
-      const fulfillmentGroups = (existing.fulfillmentGroups || []).map((group) =>
-        typeof group.toObject === "function" ? group.toObject() : { ...group },
+      const scheduleType = getOrderScheduleType(existing);
+      const fulfillmentGroups = (existing.fulfillmentGroups || [])
+        .filter((group) => scheduleType !== "SITE_VISIT" || group.type !== "DELIVERY")
+        .map((group) => (typeof group.toObject === "function" ? group.toObject() : { ...group }));
+      const currentVisitStatus = [
+        existing.siteVisitStatus,
+        fulfillmentGroups.find((entry) => entry.type === "SITE_VISIT")?.status,
+      ].find(
+        (status) =>
+          status &&
+          !["PENDING", "SCHEDULED", "SITE_VISIT_PENDING"].includes(String(status).toUpperCase()),
       );
+      const nextSiteVisitStatus = currentVisitStatus || "SCHEDULED";
       let group = fulfillmentGroups.find((entry) => entry.type === scheduleType);
       if (!group) {
         group = {
@@ -599,7 +608,7 @@ const updateOrder = async (req, res) => {
           siteVisitTimeSlotId: timeSlot._id,
           siteVisitStartTime: req.body.startTime,
           siteVisitEndTime: req.body.endTime,
-          siteVisitStatus: "SCHEDULED",
+          siteVisitStatus: nextSiteVisitStatus,
         });
       } else {
         Object.assign(updatePayload, {
