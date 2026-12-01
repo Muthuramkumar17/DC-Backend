@@ -48,4 +48,13 @@ const createLegacySiteVisitGroup = (order, requestedGroupType) => {
   return order.fulfillmentGroups[order.fulfillmentGroups.length - 1];
 };
 
-module.exports = { createLegacySiteVisitGroup, findFulfillmentGroup };
+const shouldMirrorFulfillmentStatus = (groupType, groupCount, isLegacySiteVisitGroup = false) =>
+  isLegacySiteVisitGroup ||
+  groupCount === 1 ||
+  normalizeGroupKey(groupType) === "SITE_VISIT";
+
+module.exports = {
+  createLegacySiteVisitGroup,
+  findFulfillmentGroup,
+  shouldMirrorFulfillmentStatus,
+};

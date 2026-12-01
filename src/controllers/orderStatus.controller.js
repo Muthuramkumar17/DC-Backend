@@ -10,6 +10,8 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: true,
     isTerminal: false,
     displayOrder: 1,
+    icon: "document",
+    trackingSteps: [],
   },
   {
     code: "PENDING",
@@ -19,6 +21,11 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: true,
     isTerminal: false,
     displayOrder: 2,
+    icon: "receipt",
+    trackingSteps: [
+      { flow: "ORDER", sequence: 0, label: "Order Placed", shortLabel: "Placed" },
+      { flow: "SITE_VISIT", sequence: 0, label: "Order Placed", shortLabel: "Placed" },
+    ],
   },
   {
     code: "SITE_VISIT_PENDING",
@@ -28,6 +35,10 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: true,
     isTerminal: false,
     displayOrder: 3,
+    icon: "location",
+    trackingSteps: [
+      { flow: "SITE_VISIT", sequence: 1, label: "Site Visit Scheduled", shortLabel: "Visit Scheduled" },
+    ],
   },
   {
     code: "QUOTED",
@@ -37,6 +48,10 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: false,
     isTerminal: false,
     displayOrder: 4,
+    icon: "quote",
+    trackingSteps: [
+      { flow: "SITE_VISIT", sequence: 2, label: "Quote Shared", shortLabel: "Quote" },
+    ],
   },
   {
     code: "PAYMENT_PENDING",
@@ -46,6 +61,10 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: false,
     isTerminal: false,
     displayOrder: 5,
+    icon: "pending",
+    trackingSteps: [
+      { flow: "SITE_VISIT", sequence: 3, label: "Payment Pending", shortLabel: "Payment" },
+    ],
   },
   {
     code: "CONFIRMED",
@@ -55,6 +74,11 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: false,
     isTerminal: false,
     displayOrder: 5,
+    icon: "verified",
+    trackingSteps: [
+      { flow: "ORDER", sequence: 1, label: "Confirmed" },
+      { flow: "SITE_VISIT", sequence: 4, label: "Confirmed" },
+    ],
   },
   {
     code: "ASSIGNED",
@@ -64,6 +88,11 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: false,
     isTerminal: false,
     displayOrder: 6,
+    icon: "technician",
+    trackingSteps: [
+      { flow: "ORDER", sequence: 2, label: "Technician Assigned", shortLabel: "Technician" },
+      { flow: "SITE_VISIT", sequence: 5, label: "Technician Assigned", shortLabel: "Technician" },
+    ],
   },
   {
     code: "IN_PROGRESS",
@@ -73,6 +102,11 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: false,
     isTerminal: false,
     displayOrder: 7,
+    icon: "progress",
+    trackingSteps: [
+      { flow: "ORDER", sequence: 3, label: "In Progress" },
+      { flow: "SITE_VISIT", sequence: 6, label: "In Progress" },
+    ],
   },
   {
     code: "COMPLETED",
@@ -82,6 +116,11 @@ const DEFAULT_ORDER_STATUSES = [
     isInitial: false,
     isTerminal: true,
     displayOrder: 8,
+    icon: "completed",
+    trackingSteps: [
+      { flow: "ORDER", sequence: 4, label: "Completed" },
+      { flow: "SITE_VISIT", sequence: 7, label: "Completed" },
+    ],
   },
   {
     code: "CANCELLED",
@@ -90,7 +129,13 @@ const DEFAULT_ORDER_STATUSES = [
     allowedTransitions: [],
     isInitial: false,
     isTerminal: true,
+    isCancellation: true,
     displayOrder: 9,
+    icon: "cancelled",
+    trackingSteps: [
+      { flow: "ORDER", sequence: 5, label: "Cancelled" },
+      { flow: "SITE_VISIT", sequence: 8, label: "Cancelled" },
+    ],
   },
 ];
 
@@ -104,6 +149,45 @@ const ensureDefaultOrderStatuses = async () => {
       },
     })),
     { ordered: false },
+  );
+
+  for (const field of ["stageIndex", "allowedTransitions", "isInitial", "isTerminal", "displayOrder"]) {
+    await OrderStatus.bulkWrite(
+      DEFAULT_ORDER_STATUSES.map((status) => ({
+        updateOne: {
+          filter: { code: status.code, [field]: { $exists: false } },
+          update: { $set: { [field]: status[field] } },
+        },
+      })),
+      { ordered: false },
+    );
+  }
+
+  const statusesWithTracking = DEFAULT_ORDER_STATUSES.filter((status) => status.trackingSteps.length);
+  await OrderStatus.bulkWrite(
+    statusesWithTracking.map((status) => ({
+      updateOne: {
+        filter: {
+          code: status.code,
+          $or: [{ trackingSteps: { $exists: false } }, { trackingSteps: { $size: 0 } }],
+        },
+        update: { $set: { trackingSteps: status.trackingSteps } },
+      },
+    })),
+    { ordered: false },
+  );
+  await OrderStatus.bulkWrite(
+    DEFAULT_ORDER_STATUSES.map((status) => ({
+      updateOne: {
+        filter: { code: status.code, icon: { $exists: false } },
+        update: { $set: { icon: status.icon } },
+      },
+    })),
+    { ordered: false },
+  );
+  await OrderStatus.updateOne(
+    { code: "CANCELLED", isCancellation: { $ne: true } },
+    { $set: { isCancellation: true } },
   );
 };
 

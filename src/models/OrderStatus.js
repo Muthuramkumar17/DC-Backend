@@ -8,7 +8,15 @@ const orderStatusSchema = new mongoose.Schema(
     allowedTransitions: [{ type: String, uppercase: true, trim: true }],
     isInitial: { type: Boolean, default: false },
     isTerminal: { type: Boolean, default: false },
+    isCancellation: { type: Boolean, default: false },
+    icon: { type: String, default: "status", trim: true },
     displayOrder: { type: Number, default: 0 },
+    trackingSteps: [{
+      flow: { type: String, enum: ["ORDER", "SITE_VISIT"], required: true },
+      sequence: { type: Number, required: true, min: 0 },
+      label: { type: String, required: true, trim: true },
+      shortLabel: { type: String, trim: true },
+    }],
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true, versionKey: false }

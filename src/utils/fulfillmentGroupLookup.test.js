@@ -1,6 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createLegacySiteVisitGroup, findFulfillmentGroup } = require("./fulfillmentGroupLookup.js");
+const {
+  createLegacySiteVisitGroup,
+  findFulfillmentGroup,
+  shouldMirrorFulfillmentStatus,
+} = require("./fulfillmentGroupLookup.js");
 
 test("finds fulfillment groups by key or type", () => {
   const group = { key: "SITE_VISIT", type: "SITE_VISIT" };
@@ -39,4 +43,10 @@ test("rebuilds a missing legacy site-visit group from its saved schedule", () =>
   assert.equal(group.date, order.siteVisitDate);
   assert.equal(group.timeSlotId, "slot-id");
   assert.equal(order.fulfillmentGroups.length, 1);
+});
+
+test("mirrors site-visit status to the order even when other groups exist", () => {
+  assert.equal(shouldMirrorFulfillmentStatus("SITE_VISIT", 2), true);
+  assert.equal(shouldMirrorFulfillmentStatus("DELIVERY", 2), false);
+  assert.equal(shouldMirrorFulfillmentStatus("DELIVERY", 0, true), true);
 });
