@@ -21,6 +21,12 @@ const {
 } = require("../utils/fulfillmentGroupLookup.js");
 const { applySiteVisitQuote } = require("../utils/siteVisitQuote.js");
 const {
+  getOrderPaidAmount,
+  getOrderStatusAfterPaymentGuard,
+  hasOutstandingOrderPayment,
+  isSiteVisitOrder,
+} = require("../utils/orderPaymentState.js");
+const {
   getSiteVisitStatusForPaymentState,
   getSiteVisitPaymentStatus,
 } = require("../utils/siteVisitPaymentState.js");
@@ -74,12 +80,41 @@ const getOverallFulfillmentStatus = (order) => {
   );
 };
 
-const reconcileSiteVisitPaymentState = async (order, payments = null) => {
-  const isSiteVisit = order?.requiresSiteVisit || order?.siteVisitStatus || (order?.fulfillmentGroups || []).some((group) => group.type === "SITE_VISIT");
+const reconcileOrderPaymentState = async (order, payments = null) => {
+  const isSiteVisit = isSiteVisitOrder(order);
   const paidRows = payments || await Payment.find({ orderId: order._id }).lean();
   const paidAmount = money(paidRows.reduce((sum, payment) => sum + Number(payment.amount || 0), 0));
   const totalAmount = Number(order?.totalAmount || 0);
-  if (!isSiteVisit || totalAmount <= 0) return { ...order, paidAmount };
+  if (!isSiteVisit) {
+    const reconciledPaidAmount = money(getOrderPaidAmount(order, paidRows));
+    if (
+      hasOutstandingOrderPayment(order, paidRows) &&
+      String(order.status || "").toUpperCase() === "COMPLETED"
+    ) {
+      const now = new Date();
+      const pendingUpdates = {
+        status: "PAYMENT_PENDING",
+        paymentStatus: "PENDING",
+        amountReceived: reconciledPaidAmount,
+        paidAmount: reconciledPaidAmount,
+        balanceAmount: Math.max(0, totalAmount - reconciledPaidAmount),
+        deliveredAt: order.deliveredAt || now,
+      };
+      await Order.findByIdAndUpdate(order._id, {
+        $set: pendingUpdates,
+        $push: {
+          statusHistory: {
+            status: "PAYMENT_PENDING",
+            changedAt: now,
+            note: "Fulfillment completed; payment is pending.",
+          },
+        },
+      });
+      Object.assign(order, pendingUpdates);
+    }
+    return { ...order, paidAmount: reconciledPaidAmount };
+  }
+  if (totalAmount <= 0) return { ...order, paidAmount };
 
   const hasQuote = Number(order?.siteVisitReport?.quotedAmount || 0) > 0;
   const currentStatus = String(order.status || "").toUpperCase();
@@ -518,7 +553,7 @@ const getOrders = async (req, res) => {
       paymentsByOrder.get(key).push(payment);
     }
     const reconciledItems = await Promise.all(
-      items.map((item) => reconcileSiteVisitPaymentState(item, paymentsByOrder.get(String(item._id)) || [])),
+      items.map((item) => reconcileOrderPaymentState(item, paymentsByOrder.get(String(item._id)) || [])),
     );
     return successResponse(res, reconciledItems, "Orders fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
@@ -527,13 +562,15 @@ const getOrders = async (req, res) => {
 const getOrderById = async (req, res) => {
   try {
     const item = await Order.findById(req.params.id)
+      .populate("customerId", "fullName mobile email")
+      .populate("addressId")
       .populate("technicianId", "name")
       .populate("fulfillmentGroups.technicianId", "name")
       .populate("items.variantId", "skillIds")
       .lean();
     if (!item) return errorResponse(res, "Order not found", 404);
     const payments = await Payment.find({ orderId: item._id }).sort({ installmentNumber: 1, createdAt: 1 }).lean();
-    const reconciled = await reconcileSiteVisitPaymentState(item, payments);
+    const reconciled = await reconcileOrderPaymentState(item, payments);
     return successResponse(res, { ...reconciled, payments }, "Order fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };
@@ -626,39 +663,68 @@ const updateOrder = async (req, res) => {
       delete updatePayload.slotKey;
     }
 
-    if (req.body.status && req.body.status !== existing.status) {
+    const requestedStatus = String(req.body.status || "").trim().toUpperCase();
+    if (requestedStatus && requestedStatus !== String(existing.status || "").toUpperCase()) {
       await ensureDefaultOrderStatuses();
+      const payments = requestedStatus === "COMPLETED"
+        ? await Payment.find({ orderId: existing._id }).lean()
+        : [];
+      const paymentGuardedStatus = getOrderStatusAfterPaymentGuard(existing, requestedStatus, payments);
+      const isPaymentBlockedCompletion =
+        requestedStatus === "COMPLETED" && paymentGuardedStatus === "PAYMENT_PENDING";
+      const shouldRecordBlockedCompletion =
+        isPaymentBlockedCompletion &&
+        (
+          String(existing.status || "").toUpperCase() !== "PAYMENT_PENDING" ||
+          !existing.deliveredAt
+        );
       const [currentStatusDoc, targetStatusDoc] = await Promise.all([
         existing.status ? OrderStatus.findOne({ code: existing.status, isActive: { $ne: false } }).lean() : null,
-        OrderStatus.findOne({ code: req.body.status, isActive: { $ne: false } }).lean(),
+        OrderStatus.findOne({ code: requestedStatus, isActive: { $ne: false } }).lean(),
       ]);
       if (!targetStatusDoc) {
-        return errorResponse(res, `Invalid order status: ${req.body.status}`, 400);
+        return errorResponse(res, `Invalid order status: ${requestedStatus}`, 400);
       }
       if (
+        !isPaymentBlockedCompletion &&
         currentStatusDoc &&
         Array.isArray(currentStatusDoc.allowedTransitions) &&
         currentStatusDoc.allowedTransitions.length > 0 &&
-        !currentStatusDoc.allowedTransitions.includes(req.body.status)
+        !currentStatusDoc.allowedTransitions.includes(requestedStatus)
       ) {
         return errorResponse(
           res,
-          `Cannot transition order from ${existing.status} to ${req.body.status}`,
+          `Cannot transition order from ${existing.status} to ${requestedStatus}`,
           400
         );
       }
 
-      if (req.body.status === "COMPLETED" && !existing.deliveredAt) {
+      updatePayload.status = paymentGuardedStatus;
+      if (requestedStatus === "COMPLETED" && !existing.deliveredAt) {
         updatePayload.deliveredAt = new Date();
       }
-      updatePayload.$push = {
-        statusHistory: {
-          status: req.body.status,
-          changedAt: new Date(),
-          changedBy: req.user?.userId || null,
-          note: req.body.note || req.body.cancelReason || null,
-        },
-      };
+      if (isPaymentBlockedCompletion) {
+        const paidAmount = money(getOrderPaidAmount(existing, payments));
+        updatePayload.paymentStatus = "PENDING";
+        updatePayload.amountReceived = paidAmount;
+        updatePayload.paidAmount = paidAmount;
+        updatePayload.balanceAmount = Math.max(0, Number(existing.totalAmount || 0) - paidAmount);
+      }
+      if (
+        paymentGuardedStatus !== String(existing.status || "").toUpperCase() ||
+        shouldRecordBlockedCompletion
+      ) {
+        updatePayload.$push = {
+          statusHistory: {
+            status: paymentGuardedStatus,
+            changedAt: new Date(),
+            changedBy: req.user?.userId || null,
+            note: isPaymentBlockedCompletion
+              ? "Fulfillment completed; payment is pending."
+              : req.body.note || req.body.cancelReason || null,
+          },
+        };
+      }
     }
 
     const { $push, ...setFields } = updatePayload;
@@ -806,6 +872,9 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
     ) {
       return errorResponse(res, "Assign a technician before advancing this fulfillment status.", 400);
     }
+    const paymentRows = nextStatusCode === "COMPLETED"
+      ? await Payment.find({ orderId: order._id }).lean()
+      : [];
     const now = new Date();
     if (!isLegacySiteVisitGroup) {
       if (technician) group.technicianId = technician._id;
@@ -826,19 +895,49 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
     }
     if (group.type === "SITE_VISIT") order.siteVisitStatus = nextStatusCode;
     if (shouldMirrorFulfillmentStatus(group.type, fulfillmentGroups.length, isLegacySiteVisitGroup)) {
-      order.status = nextStatusCode;
+      const previousOrderStatus = String(order.status || "").toUpperCase();
+      const nextOrderStatus = getOrderStatusAfterPaymentGuard(order, nextStatusCode, paymentRows);
+      order.status = nextOrderStatus;
       order.technicianId = group.technicianId || null;
-      if (currentStatusCode !== nextStatusCode) {
+      if (nextStatusCode === "COMPLETED" && group.type !== "SITE_VISIT") {
+        order.deliveredAt = order.deliveredAt || now;
+      }
+      if (nextOrderStatus === "PAYMENT_PENDING" && nextStatusCode === "COMPLETED") {
+        const paidAmount = money(getOrderPaidAmount(order, paymentRows));
+        order.paymentStatus = "PENDING";
+        order.amountReceived = paidAmount;
+        order.paidAmount = paidAmount;
+        order.balanceAmount = Math.max(0, Number(order.totalAmount || 0) - paidAmount);
+      }
+      if (
+        previousOrderStatus !== nextOrderStatus ||
+        (nextOrderStatus === "PAYMENT_PENDING" && !order.statusHistory?.some(
+          (entry) => entry.status === "PAYMENT_PENDING" && entry.note === "Fulfillment completed; payment is pending.",
+        ))
+      ) {
         if (!Array.isArray(order.statusHistory)) order.statusHistory = [];
         order.statusHistory.push({
-          status: nextStatusCode,
+          status: nextOrderStatus,
           changedAt: now,
           changedBy: req.user?.userId || null,
-          note: req.body.note || (technician ? `Assigned to ${technician.name}` : null),
+          note: nextOrderStatus === "PAYMENT_PENDING"
+            ? "Fulfillment completed; payment is pending."
+            : req.body.note || (technician ? `Assigned to ${technician.name}` : null),
         });
       }
     } else if (currentStatusCode !== nextStatusCode) {
-      const overallStatus = getOverallFulfillmentStatus(order);
+      const computedStatus = getOverallFulfillmentStatus(order);
+      const overallStatus = getOrderStatusAfterPaymentGuard(order, computedStatus, paymentRows);
+      if (computedStatus === "COMPLETED") {
+        order.deliveredAt = order.deliveredAt || now;
+      }
+      if (computedStatus === "COMPLETED" && overallStatus === "PAYMENT_PENDING") {
+        const paidAmount = money(getOrderPaidAmount(order, paymentRows));
+        order.paymentStatus = "PENDING";
+        order.amountReceived = paidAmount;
+        order.paidAmount = paidAmount;
+        order.balanceAmount = Math.max(0, Number(order.totalAmount || 0) - paidAmount);
+      }
       if (overallStatus !== order.status) {
         order.status = overallStatus;
         if (!Array.isArray(order.statusHistory)) order.statusHistory = [];
@@ -846,7 +945,9 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
           status: overallStatus,
           changedAt: now,
           changedBy: req.user?.userId || null,
-          note: `Overall status updated after ${group.type.toLowerCase().replace("_", " ")} status changed.`,
+          note: overallStatus === "PAYMENT_PENDING"
+            ? "Fulfillment completed; payment is pending."
+            : `Overall status updated after ${group.type.toLowerCase().replace("_", " ")} status changed.`,
         });
       }
     }

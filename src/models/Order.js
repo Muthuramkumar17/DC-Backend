@@ -54,6 +54,8 @@ const orderSchema = new mongoose.Schema(
     subtotal: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, default: 0 },
+    discountAmount: { type: Number, default: 0, min: 0 },
+    roundOffAmount: { type: Number, default: 0 },
     paymentMethod: { type: String, default: null },
     paymentStatus: { type: String, enum: ["UNPAID", "PENDING", "PAID"], default: "PENDING" },
     amountReceived: { type: Number, default: 0 },

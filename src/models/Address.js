@@ -33,12 +33,14 @@ const addressSchema = new mongoose.Schema(
 
     doorNo: {
       type: String,
+      required: true,
       trim: true,
       default: null,
     },
 
     street: {
       type: String,
+      required: true,
       trim: true,
       default: null,
     },
@@ -53,18 +55,22 @@ const addressSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      match: [/^[\p{L}][\p{L}\s.'-]*$/u, "City may contain letters and spaces only"],
     },
 
     state: {
       type: String,
       required: true,
       trim: true,
+      match: [/^[\p{L}][\p{L}\s.'-]*$/u, "State may contain letters and spaces only"],
     },
 
     pincode: {
       type: String,
+      required: true,
       trim: true,
       default: null,
+      match: [/^\d{6}$/, "Pincode must contain exactly 6 digits"],
     },
 
     isActive: {
