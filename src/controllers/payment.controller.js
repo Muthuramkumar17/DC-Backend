@@ -2,6 +2,50 @@ const Payment = require("../models/Payment.js");
 const Order = require("../models/Order.js");
 const generateCounter = require("../utils/generateCounter.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
+const {
+  getOrderPaidAmount,
+  getOrderStatusAfterPayment,
+  isSiteVisitOrder,
+} = require("../utils/orderPaymentState.js");
+
+const payableTotal = (order) => Math.max(
+  0,
+  Math.round(Number(order.totalAmount || 0) - Number(order.discountAmount || 0)),
+);
+
+const updateOrderAdjustments = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.orderId);
+    if (!order) return errorResponse(res, "Order not found", 404);
+
+    const discountAmount = Number(req.body.discountAmount || 0);
+    if (!Number.isFinite(discountAmount) || discountAmount < 0) {
+      return errorResponse(res, "Discount must be zero or a positive amount.", 400);
+    }
+    if (discountAmount > Number(order.totalAmount || 0)) {
+      return errorResponse(res, "Discount cannot exceed the order total.", 400);
+    }
+
+    const paymentRows = await Payment.find({ orderId: order._id }).select("amount").lean();
+    const paidAmount = getOrderPaidAmount(order, paymentRows);
+    const beforeRoundOff = Math.round((Number(order.totalAmount || 0) - discountAmount) * 100) / 100;
+    const adjustedTotal = Math.max(0, Math.round(beforeRoundOff));
+    const roundOffAmount = Math.round((adjustedTotal - beforeRoundOff) * 100) / 100;
+    if (adjustedTotal + 0.01 < paidAmount) {
+      return errorResponse(res, "The adjusted total cannot be below the amount already paid.", 400);
+    }
+
+    order.discountAmount = discountAmount;
+    order.roundOffAmount = roundOffAmount;
+    order.paidAmount = paidAmount;
+    order.amountReceived = paidAmount;
+    order.balanceAmount = Math.max(0, adjustedTotal - paidAmount);
+    order.paymentStatus = paidAmount + 0.01 >= adjustedTotal ? "PAID" : paidAmount > 0 ? "PENDING" : "UNPAID";
+    order.updatedBy = req.user?.userId || null;
+    await order.save();
+    return successResponse(res, order, "Payment adjustments updated successfully");
+  } catch (error) { return errorResponse(res, error.message); }
+};
 
 const createPayment = async (req, res) => {
   try {
@@ -9,20 +53,21 @@ const createPayment = async (req, res) => {
     if (!orderId || !Number.isFinite(Number(amount)) || Number(amount) <= 0) return errorResponse(res, "A valid order and positive payment amount are required.", 400);
     const order = await Order.findById(orderId);
     if (!order) return errorResponse(res, "Order not found", 404);
-    const paidAmount = Number(order.paidAmount ?? order.amountReceived ?? 0);
+    const existingPayments = await Payment.find({ orderId }).select("amount").lean();
+    const paidAmount = getOrderPaidAmount(order, existingPayments);
     const received = Math.round(Number(amount) * 100) / 100;
-    const balance = Math.max(0, Number(order.totalAmount || 0) - paidAmount);
+    const balance = Math.max(0, payableTotal(order) - paidAmount);
     if (received > balance + 0.01) return errorResponse(res, "Payment cannot exceed the outstanding balance.", 400);
-    const installmentNumber = await Payment.countDocuments({ orderId }) + 1;
+    const installmentNumber = existingPayments.length + 1;
     const nextPaid = Math.round((paidAmount + received) * 100) / 100;
-    const isPaid = nextPaid >= Number(order.totalAmount || 0) - 0.01;
+    const isPaid = nextPaid >= payableTotal(order) - 0.01;
     const generatedCode = await generateCounter("payment", "PAY");
     const item = await Payment.create({
       orderId, customerId: order.customerId, paymentMethod: paymentMethod || "CASH", paymentType: isPaid ? "FULL" : installmentNumber === 1 ? "ADVANCE" : "PARTIAL", amount: received, installmentNumber, transactionReference: transactionReference || null, notes: notes || null, status: "PAID", paidAt: new Date(),
       paymentNumber: generatedCode,
       createdBy: req.user?.userId || null,
     });
-    const isSiteVisit = order.requiresSiteVisit || order.siteVisitStatus || (order.fulfillmentGroups || []).some((group) => group.type === "SITE_VISIT");
+    const isSiteVisit = isSiteVisitOrder(order);
     const nextStatus = isSiteVisit
       ? !isPaid
         ? "PAYMENT_PENDING"
@@ -35,7 +80,7 @@ const createPayment = async (req, res) => {
       paymentStatus: isPaid ? "PAID" : "PENDING",
       amountReceived: nextPaid,
       paidAmount: nextPaid,
-      balanceAmount: Math.max(0, Number(order.totalAmount || 0) - nextPaid),
+      balanceAmount: Math.max(0, payableTotal(order) - nextPaid),
       transactionRef: transactionReference || order.transactionRef || null,
       updatedBy: req.user?.userId || null,
     };
@@ -50,6 +95,20 @@ const createPayment = async (req, res) => {
           note: isPaid ? "Payment completed; site visit is confirmed." : "Partial payment recorded; balance remains pending.",
         },
       };
+    } else {
+      const completedStatus = getOrderStatusAfterPayment(order, isPaid);
+      if (completedStatus) {
+        paymentUpdate.status = completedStatus;
+        paymentUpdate.deliveredAt = order.deliveredAt || new Date();
+        paymentUpdate.$push = {
+          statusHistory: {
+            status: completedStatus,
+            changedAt: new Date(),
+            changedBy: req.user?.userId || null,
+            note: "Payment completed; fulfillment is complete.",
+          },
+        };
+      }
     }
     await Order.findByIdAndUpdate(orderId, paymentUpdate);
     return successResponse(res, item, "Payment created successfully", 201);
@@ -87,5 +146,5 @@ const deletePayment = async (req, res) => {
   } catch (error) { return errorResponse(res, error.message); }
 };
 
-module.exports = { createPayment, getPayments, getPaymentById, updatePayment, deletePayment };
+module.exports = { createPayment, updateOrderAdjustments, getPayments, getPaymentById, updatePayment, deletePayment };
 

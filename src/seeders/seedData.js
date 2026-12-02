@@ -27,8 +27,9 @@ module.exports = {
   ],
 
   adminUser: {
-    email: "admin@mkpl.com",
-    password: "Admin@123",
+    name: "Admin manager",
+    email: "test@gmail.com",
+    password: "Test@123",
   },
 
   paymentMethods: [
@@ -61,23 +62,8 @@ module.exports = {
 
   timeSlots: [
     {
-      name: "09:00 AM - 11:00 AM",
-      startTime: "09:00",
-      endTime: "11:00",
-    },
-    {
-      name: "11:00 AM - 01:00 PM",
-      startTime: "11:00",
-      endTime: "13:00",
-    },
-    {
-      name: "02:00 PM - 04:00 PM",
-      startTime: "14:00",
-      endTime: "16:00",
-    },
-    {
-      name: "04:00 PM - 06:00 PM",
-      startTime: "16:00",
+      name: "08:00 AM - 06:00 PM",
+      startTime: "08:00",
       endTime: "18:00",
     },
   ],
@@ -94,23 +80,19 @@ module.exports = {
       displayOrder: 2,
     },
     {
-      skillName: "Maintenance",
-      description: "Maintenance Services",
-      displayOrder: 3,
-    },
-    {
       skillName: "Site Visit",
       description: "On-site assessment and measurement",
-      displayOrder: 4,
+      displayOrder: 3,
     },
   ],
 
   taxes: [
     {
-      state: "Tamil Nadu",
-      city: "Chennai",
+      state: "Karnataka",
+      city: "Bengaluru",
       cgstRate: 9,
       sgstRate: 9,
+      displayOrder: 1,
     },
   ],
 
@@ -125,123 +107,90 @@ module.exports = {
       description: "Shoe Rack Installation",
       displayOrder: 2,
     },
+    {
+      productName: "Mosquito Net",
+      description: "Mosquito Net Installation",
+      displayOrder: 3,
+      requiresSiteVisit: true,
+    },
   ],
 
   productAttributes: [
-    // Hanger Attributes
     {
       productName: "Hanger",
       attributeName: "Grade",
       displayOrder: 1,
       isRequired: true,
+      values: ["304 SS", "202 SS"],
     },
     {
       productName: "Hanger",
       attributeName: "Size",
       displayOrder: 2,
       isRequired: true,
+      values: ["8 Ft", "7 Ft", "6 Ft", "5 Ft", "4 Ft"],
     },
     {
       productName: "Hanger",
       attributeName: "Line Count",
       displayOrder: 3,
       isRequired: true,
+      values: ["6 Lines", "3 Lines"],
     },
-
-    // Shoe Rack Attributes
     {
       productName: "Shoe Rack",
       attributeName: "Shelf Count",
       displayOrder: 1,
       isRequired: true,
+      values: ["5 Shelves", "4 Shelves", "3 Shelves"],
     },
     {
       productName: "Shoe Rack",
       attributeName: "Colour",
       displayOrder: 2,
       isRequired: true,
+      values: ["Ivory", "Brown"],
     },
   ],
 
-  productAttributeValues: [
-    // Grade
+  productVariantPricing: [
     {
-      attributeName: "Grade",
-      value: "304 SS",
-      displayOrder: 1,
+      productName: "Hanger",
+      durationMinutes: 60,
+      basePrice: 1000,
+      valuePriceAdjustments: {
+        Grade: {
+          "304 SS": 300,
+          "202 SS": 0,
+        },
+        Size: {
+          "8 Ft": 400,
+          "7 Ft": 300,
+          "6 Ft": 200,
+          "5 Ft": 100,
+          "4 Ft": 0,
+        },
+        "Line Count": {
+          "6 Lines": 200,
+          "3 Lines": 0,
+        },
+      },
     },
     {
-      attributeName: "Grade",
-      value: "202 SS",
-      displayOrder: 2,
-    },
-
-    // Size
-    {
-      attributeName: "Size",
-      value: "8 Ft",
-      displayOrder: 1,
-    },
-    {
-      attributeName: "Size",
-      value: "7 Ft",
-      displayOrder: 2,
-    },
-    {
-      attributeName: "Size",
-      value: "6 Ft",
-      displayOrder: 3,
-    },
-    {
-      attributeName: "Size",
-      value: "5 Ft",
-      displayOrder: 4,
-    },
-    {
-      attributeName: "Size",
-      value: "4 Ft",
-      displayOrder: 5,
-    },
-
-    // Line Count
-    {
-      attributeName: "Line Count",
-      value: "6 Lines",
-      displayOrder: 1,
-    },
-    {
-      attributeName: "Line Count",
-      value: "3 Lines",
-      displayOrder: 2,
-    },
-
-    // Shelf Count
-    {
-      attributeName: "Shelf Count",
-      value: "5 Shelves",
-      displayOrder: 1,
-    },
-    {
-      attributeName: "Shelf Count",
-      value: "4 Shelves",
-      displayOrder: 2,
-    },
-    {
-      attributeName: "Shelf Count",
-      value: "3 Shelves",
-      displayOrder: 3,
-    },
-
-    // Colour
-    {
-      attributeName: "Colour",
-      value: "Ivory",
-      displayOrder: 1,
-    },
-    {
-      attributeName: "Colour",
-      value: "Brown",
-      displayOrder: 2,
+      productName: "Shoe Rack",
+      durationMinutes: 60,
+      basePrice: 1500,
+      valuePriceAdjustments: {
+        "Shelf Count": {
+          "5 Shelves": 600,
+          "4 Shelves": 300,
+          "3 Shelves": 0,
+        },
+        Colour: {
+          Ivory: 0,
+          Brown: 100,
+        },
+      },
     },
   ],
 };

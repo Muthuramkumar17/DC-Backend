@@ -1,7 +1,5 @@
 require("dotenv").config();
 
-const mongoose = require("mongoose");
-
 const connectDB = require("../config/db.js");
 
 const Role = require("../models/Role.js");
@@ -15,6 +13,7 @@ const ProductAttribute = require("../models/ProductAttribute.js");
 const ProductAttributeValue = require("../models/ProductAttributeValue.js");
 const ProductVariant = require("../models/ProductVariant.js");
 const ProductPricing = require("../models/ProductPricing.js");
+
 const generateCounter = require("../utils/generateCounter.js");
 const generateVariantKey = require("../utils/generateVariantKey.js");
 
@@ -35,14 +34,11 @@ const seed = async () => {
   try {
     await connectDB();
 
-    console.log("🌱 Seeding Started...");
+    console.log("Seeding started...");
 
-    // Roles
     for (const roleData of seedData.roles) {
       await Role.findOneAndUpdate(
-        {
-          roleName: roleData.roleName,
-        },
+        { roleName: roleData.roleName },
         roleData,
         {
           upsert: true,
@@ -50,34 +46,27 @@ const seed = async () => {
         }
       );
     }
+    console.log("Roles seeded");
 
-    console.log("✅ Roles Seeded");
-
-    // Admin Role
-    const adminRole = await Role.findOne({
-      roleName: "Admin",
+    const adminRole = await Role.findOne({ roleName: "Admin" });
+    const existingAdmin = await User.findOne({
+      email: seedData.adminUser.email,
     });
-
-    // Admin User
-    const existingAdmin =
-      await User.findOne({
-        email: seedData.adminUser.email,
-      });
 
     if (!existingAdmin) {
       await User.create({
+        name: seedData.adminUser.name,
         email: seedData.adminUser.email,
         password: seedData.adminUser.password,
         roleId: adminRole._id,
       });
-
-      console.log(
-        "✅ Admin User Created"
-      );
+      console.log("Admin user created");
     } else {
-      console.log(
-        "ℹ️ Admin User Already Exists"
+      await User.updateOne(
+        { _id: existingAdmin._id },
+        { $set: { name: seedData.adminUser.name, roleId: adminRole._id } }
       );
+      console.log("Admin user already exists");
     }
 
     for (const paymentMethod of seedData.paymentMethods) {
@@ -87,7 +76,7 @@ const seed = async () => {
         paymentMethod
       );
     }
-    console.log("✅ Payment Methods Seeded");
+    console.log("Payment methods seeded");
 
     for (const timeSlot of seedData.timeSlots) {
       await upsertSeedItem(
@@ -96,7 +85,7 @@ const seed = async () => {
         timeSlot
       );
     }
-    console.log("✅ Time Slots Seeded");
+    console.log("Time slots seeded");
 
     for (const skill of seedData.skills) {
       await upsertSeedItem(
@@ -105,15 +94,7 @@ const seed = async () => {
         skill
       );
     }
-    console.log("✅ Skills Seeded");
-
-    const installationSkill = await Skill.findOne({
-      skillName: "Installation",
-      isActive: true,
-    });
-    if (!installationSkill) {
-      throw new Error('Active "Installation" skill not found while seeding variants');
-    }
+    console.log("Skills seeded");
 
     for (const tax of seedData.taxes) {
       await upsertSeedItem(
@@ -122,7 +103,7 @@ const seed = async () => {
         tax
       );
     }
-    console.log("✅ Taxes Seeded");
+    console.log("Taxes seeded");
 
     for (const productData of seedData.products) {
       const existingProduct = await Product.findOne({
@@ -142,7 +123,39 @@ const seed = async () => {
         });
       }
     }
-    console.log("✅ Products Seeded");
+    console.log("Products seeded");
+
+    for (const productData of seedData.products.filter(
+      (item) => item.requiresSiteVisit
+    )) {
+      const product = await Product.findOne({
+        productName: productData.productName,
+      });
+      if (!product) {
+        throw new Error(
+          `Product "${productData.productName}" not found while disabling its default variant`
+        );
+      }
+
+      const defaultVariant = await ProductVariant.findOne({
+        productId: product._id,
+        variantKey: `DEFAULT-${product._id}`,
+        isActive: { $ne: false },
+      });
+      if (defaultVariant) {
+        await ProductPricing.updateMany(
+          {
+            productVariantId: defaultVariant._id,
+            isActive: { $ne: false },
+          },
+          { $set: { isActive: false } }
+        );
+        await ProductVariant.updateOne(
+          { _id: defaultVariant._id },
+          { $set: { isActive: false } }
+        );
+      }
+    }
 
     for (const attributeData of seedData.productAttributes) {
       const product = await Product.findOne({
@@ -155,75 +168,100 @@ const seed = async () => {
         );
       }
 
-      await upsertSeedItem(
+      const attribute = await upsertSeedItem(
         ProductAttribute,
         {
           productId: product._id,
           attributeName: attributeData.attributeName,
         },
-        attributeData
-      );
-    }
-    console.log("✅ Product Attributes Seeded");
-
-    for (const valueData of seedData.productAttributeValues) {
-      const attribute = await ProductAttribute.findOne({
-        attributeName: valueData.attributeName,
-      });
-
-      if (!attribute) {
-        throw new Error(
-          `Attribute "${valueData.attributeName}" not found while seeding values`
-        );
-      }
-
-      await upsertSeedItem(
-        ProductAttributeValue,
         {
-          attributeId: attribute._id,
-          value: valueData.value,
-        },
-        valueData
+          productId: product._id,
+          attributeName: attributeData.attributeName,
+          displayOrder: attributeData.displayOrder,
+          isRequired: attributeData.isRequired,
+        }
       );
+
+      for (const [index, value] of attributeData.values.entries()) {
+        await upsertSeedItem(
+          ProductAttributeValue,
+          {
+            attributeId: attribute._id,
+            value,
+          },
+          {
+            attributeId: attribute._id,
+            value,
+            displayOrder: index + 1,
+          }
+        );
+      }
     }
-    console.log("✅ Product Attribute Values Seeded");
+    console.log("Product attributes and values seeded");
 
-    const variantDurations = new Map([
-      ["Hanger", 60],
-      ["Shoe Rack", 60],
-      ["Mosquito Net", 120],
-    ]);
-    const dummyVariantPrice = 1000;
-    const productsForVariants = await Product.find({
-      productName: { $in: Array.from(variantDurations.keys()) },
+    const installationSkill = await Skill.findOne({
+      skillName: "Installation",
+      isActive: true,
     });
-    let variantsSeeded = 0;
-    let pricingsSeeded = 0;
+    if (!installationSkill) {
+      throw new Error('Active "Installation" skill not found while seeding variants');
+    }
 
-    for (const product of productsForVariants) {
-      const attributes = await ProductAttribute.find({
-        productId: product._id,
-        isActive: true,
+    for (const pricingData of seedData.productVariantPricing) {
+      const product = await Product.findOne({
+        productName: pricingData.productName,
       });
 
-      if (attributes.length === 0) {
+      if (!product) {
         throw new Error(
-          `No active attributes found for "${product.productName}" while seeding variants`
+          `Product "${pricingData.productName}" not found while seeding variants`
         );
       }
 
-      let combinations = [[]];
-
-      for (const attribute of attributes) {
-        const values = await ProductAttributeValue.find({
-          attributeId: attribute._id,
+      const configuredAttributeData = seedData.productAttributes.filter(
+        (attributeData) =>
+          attributeData.productName === pricingData.productName
+      );
+      const attributes = [];
+      for (const attributeData of configuredAttributeData) {
+        const attribute = await ProductAttribute.findOne({
+          productId: product._id,
+          attributeName: attributeData.attributeName,
           isActive: true,
         });
 
-        if (values.length === 0) {
+        if (!attribute) {
           throw new Error(
-            `No active values found for attribute "${attribute.attributeName}" while seeding variants`
+            `Active attribute "${attributeData.attributeName}" not found while seeding variants`
           );
+        }
+
+        const values = await ProductAttributeValue.find({
+          attributeId: attribute._id,
+          value: { $in: attributeData.values },
+          isActive: true,
+        });
+        if (values.length !== attributeData.values.length) {
+          throw new Error(
+            `Active values for "${attributeData.attributeName}" do not match the seed data`
+          );
+        }
+
+        attributes.push({ attribute, values });
+      }
+
+      const attributeNamesById = new Map(
+        attributes.map(({ attribute }) => [
+          String(attribute._id),
+          attribute.attributeName,
+        ])
+      );
+      const valueNamesById = new Map();
+      let combinations = [[]];
+
+      for (const { attribute, values } of attributes) {
+        for (const value of values) {
+          valueNamesById.set(String(value._id), value.value);
         }
 
         combinations = combinations.flatMap((combination) =>
@@ -238,7 +276,28 @@ const seed = async () => {
       }
 
       for (const variantCombination of combinations) {
-        const variantKey = generateVariantKey(variantCombination);
+        const variantPrice = variantCombination.reduce(
+          (total, item) => {
+            const attributeName = attributeNamesById.get(
+              String(item.attributeId)
+            );
+            const valueName = valueNamesById.get(String(item.valueId));
+            const adjustment =
+              pricingData.valuePriceAdjustments[attributeName]?.[valueName];
+
+            if (!Number.isFinite(adjustment)) {
+              throw new Error(
+                `No sample price adjustment configured for "${attributeName}: ${valueName}"`
+              );
+            }
+
+            return total + adjustment;
+          },
+          pricingData.basePrice
+        );
+        const generatedVariantKey =
+          generateVariantKey(variantCombination);
+        const variantKey = generatedVariantKey;
 
         const variant = await ProductVariant.findOneAndUpdate(
           { variantKey },
@@ -247,7 +306,7 @@ const seed = async () => {
               productId: product._id,
               variantCombination,
               skillIds: [installationSkill._id],
-              durationMinutes: variantDurations.get(product.productName),
+              durationMinutes: pricingData.durationMinutes,
               isActive: true,
             },
             $setOnInsert: { variantKey },
@@ -273,30 +332,19 @@ const seed = async () => {
           },
           {
             productVariantId: variant._id,
-            price: dummyVariantPrice,
+            price: variantPrice,
             isActive: true,
           }
         );
-
-        variantsSeeded += 1;
-        pricingsSeeded += 1;
       }
     }
+    console.log("Product variants and sample prices seeded");
 
-    console.log(`✅ ${variantsSeeded} Product Variants Seeded`);
-    console.log(`✅ ${pricingsSeeded} Product Variant Prices Seeded`);
-
-    console.log(
-      "🎉 Seeding Completed Successfully"
-    );
+    console.log("Seeding completed successfully");
 
     process.exit(0);
   } catch (error) {
-    console.error(
-      "❌ Seeder Error:",
-      error.message
-    );
-
+    console.error("Seeder error:", error.message);
     process.exit(1);
   }
 };

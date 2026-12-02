@@ -63,6 +63,7 @@ const DEFAULT_ORDER_STATUSES = [
     displayOrder: 5,
     icon: "pending",
     trackingSteps: [
+      { flow: "ORDER", sequence: 4, label: "Payment Pending", shortLabel: "Payment" },
       { flow: "SITE_VISIT", sequence: 3, label: "Payment Pending", shortLabel: "Payment" },
     ],
   },
@@ -118,7 +119,7 @@ const DEFAULT_ORDER_STATUSES = [
     displayOrder: 8,
     icon: "completed",
     trackingSteps: [
-      { flow: "ORDER", sequence: 4, label: "Completed" },
+      { flow: "ORDER", sequence: 5, label: "Completed" },
       { flow: "SITE_VISIT", sequence: 7, label: "Completed" },
     ],
   },
@@ -133,7 +134,7 @@ const DEFAULT_ORDER_STATUSES = [
     displayOrder: 9,
     icon: "cancelled",
     trackingSteps: [
-      { flow: "ORDER", sequence: 5, label: "Cancelled" },
+      { flow: "ORDER", sequence: 6, label: "Cancelled" },
       { flow: "SITE_VISIT", sequence: 8, label: "Cancelled" },
     ],
   },
@@ -175,6 +176,24 @@ const ensureDefaultOrderStatuses = async () => {
       },
     })),
     { ordered: false },
+  );
+  await OrderStatus.updateOne(
+    { code: "PAYMENT_PENDING", trackingSteps: { $not: { $elemMatch: { flow: "ORDER" } } } },
+    {
+      $push: {
+        trackingSteps: { flow: "ORDER", sequence: 4, label: "Payment Pending", shortLabel: "Payment" },
+      },
+    },
+  );
+  await OrderStatus.updateOne(
+    { code: "COMPLETED", trackingSteps: { $elemMatch: { flow: "ORDER", sequence: 4 } } },
+    { $set: { "trackingSteps.$[step].sequence": 5 } },
+    { arrayFilters: [{ "step.flow": "ORDER", "step.sequence": 4 }] },
+  );
+  await OrderStatus.updateOne(
+    { code: "CANCELLED", trackingSteps: { $elemMatch: { flow: "ORDER", sequence: 5 } } },
+    { $set: { "trackingSteps.$[step].sequence": 6 } },
+    { arrayFilters: [{ "step.flow": "ORDER", "step.sequence": 5 }] },
   );
   await OrderStatus.bulkWrite(
     DEFAULT_ORDER_STATUSES.map((status) => ({
