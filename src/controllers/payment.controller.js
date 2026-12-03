@@ -17,6 +17,12 @@ const updateOrderAdjustments = async (req, res) => {
   try {
     const order = await Order.findById(req.params.orderId);
     if (!order) return errorResponse(res, "Order not found", 404);
+    if (
+      String(order.status || "").toUpperCase() === "CANCELLED" ||
+      String(order.paymentStatus || "").toUpperCase() === "PAID"
+    ) {
+      return errorResponse(res, "Payment adjustments are unavailable for cancelled or fully paid orders.", 400);
+    }
 
     const discountAmount = Number(req.body.discountAmount || 0);
     if (!Number.isFinite(discountAmount) || discountAmount < 0) {
@@ -28,6 +34,9 @@ const updateOrderAdjustments = async (req, res) => {
 
     const paymentRows = await Payment.find({ orderId: order._id }).select("amount").lean();
     const paidAmount = getOrderPaidAmount(order, paymentRows);
+    if (paidAmount >= payableTotal(order)) {
+      return errorResponse(res, "Payment adjustments are unavailable after full payment.", 400);
+    }
     const beforeRoundOff = Math.round((Number(order.totalAmount || 0) - discountAmount) * 100) / 100;
     const adjustedTotal = Math.max(0, Math.round(beforeRoundOff));
     const roundOffAmount = Math.round((adjustedTotal - beforeRoundOff) * 100) / 100;

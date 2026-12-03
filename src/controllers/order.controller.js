@@ -157,6 +157,15 @@ const reconcileOrderPaymentState = async (order, payments = null) => {
   return { ...order, paidAmount };
 };
 
+const resolveRefundStatus = (order) => {
+  const savedStatus = String(order?.refundStatus || "").toUpperCase();
+  if (savedStatus) return savedStatus;
+  const paidAmount = Number(order?.paidAmount ?? order?.amountReceived ?? 0);
+  return String(order?.status || "").toUpperCase() === "CANCELLED" && paidAmount > 0
+    ? "PENDING"
+    : null;
+};
+
 const getOrdersForScheduleDate = async (date, session, excludedOrderId) => {
   const day = dateKey(date);
   if (!day) throw checkoutError("A valid schedule date is required.");
@@ -399,13 +408,30 @@ const createOrderCheckout = async (req, res) => {
 
       const ordersByType = groupOrderBuckets(groupsByKey, orderItems);
 
+      const requestedDiscount = money(Number(req.body.discountAmount) || 0);
       const initialAmount = money(Number(req.body.amountReceived) || 0);
-      const checkoutTotal = money(
+      const pricedCheckoutTotal = money(
         ordersByType.reduce((sum, bucket) => sum + bucket.subtotal + bucket.taxAmount, 0),
       );
+      if (requestedDiscount < 0 || requestedDiscount > pricedCheckoutTotal) {
+        throw checkoutError("Discount cannot exceed the priced order total.");
+      }
+      const checkoutTotal = money(pricedCheckoutTotal - requestedDiscount);
       if (initialAmount < 0 || initialAmount > checkoutTotal) {
         throw checkoutError("Initial payment cannot exceed the priced order total.");
       }
+
+      const pricedBuckets = ordersByType.filter((bucket) => bucket.subtotal + bucket.taxAmount > 0);
+      const discountByType = new Map();
+      let remainingDiscount = requestedDiscount;
+      pricedBuckets.forEach((bucket, index) => {
+        const bucketTotal = bucket.subtotal + bucket.taxAmount;
+        const discountForBucket = index === pricedBuckets.length - 1
+          ? remainingDiscount
+          : Math.min(remainingDiscount, money((requestedDiscount * bucketTotal) / pricedCheckoutTotal));
+        discountByType.set(bucket.type, money(discountForBucket));
+        remainingDiscount = money(remainingDiscount - discountForBucket);
+      });
 
       const initialPaymentByType = allocateCheckoutPayment(ordersByType, initialAmount);
       for (const bucket of ordersByType) {
@@ -452,7 +478,8 @@ const createOrderCheckout = async (req, res) => {
         });
         const subtotal = bucket.subtotal;
         const taxAmount = bucket.taxAmount;
-        const totalAmount = money(subtotal + taxAmount);
+        const discountAmount = discountByType.get(bucket.type) || 0;
+        const totalAmount = money(subtotal + taxAmount - discountAmount);
         const paidForOrder = initialPaymentByType.get(bucket.type) || 0;
         const [createdOrder] = await Order.create([{
           orderNumber,
@@ -464,6 +491,7 @@ const createOrderCheckout = async (req, res) => {
           fulfillmentGroups: persistedGroups,
           subtotal,
           taxAmount,
+          discountAmount,
           totalAmount,
           preferredDeliveryDate: deliveryGroup?.date && bucket.type === "DELIVERY" ? deliveryGroup.date : null,
           preferredTimeSlotId: bucket.type === "DELIVERY" ? deliveryGroup?.timeSlotId : undefined,
@@ -555,7 +583,11 @@ const getOrders = async (req, res) => {
     const reconciledItems = await Promise.all(
       items.map((item) => reconcileOrderPaymentState(item, paymentsByOrder.get(String(item._id)) || [])),
     );
-    return successResponse(res, reconciledItems, "Orders fetched successfully");
+    return successResponse(
+      res,
+      reconciledItems.map((item) => ({ ...item, refundStatus: resolveRefundStatus(item) })),
+      "Orders fetched successfully",
+    );
   } catch (error) { return errorResponse(res, error.message); }
 };
 
@@ -571,7 +603,11 @@ const getOrderById = async (req, res) => {
     if (!item) return errorResponse(res, "Order not found", 404);
     const payments = await Payment.find({ orderId: item._id }).sort({ installmentNumber: 1, createdAt: 1 }).lean();
     const reconciled = await reconcileOrderPaymentState(item, payments);
-    return successResponse(res, { ...reconciled, payments }, "Order fetched successfully");
+    return successResponse(
+      res,
+      { ...reconciled, refundStatus: resolveRefundStatus(reconciled), payments },
+      "Order fetched successfully",
+    );
   } catch (error) { return errorResponse(res, error.message); }
 };
 
@@ -666,7 +702,7 @@ const updateOrder = async (req, res) => {
     const requestedStatus = String(req.body.status || "").trim().toUpperCase();
     if (requestedStatus && requestedStatus !== String(existing.status || "").toUpperCase()) {
       await ensureDefaultOrderStatuses();
-      const payments = requestedStatus === "COMPLETED"
+      const payments = ["COMPLETED", "CANCELLED"].includes(requestedStatus)
         ? await Payment.find({ orderId: existing._id }).lean()
         : [];
       const paymentGuardedStatus = getOrderStatusAfterPaymentGuard(existing, requestedStatus, payments);
@@ -709,6 +745,9 @@ const updateOrder = async (req, res) => {
         updatePayload.amountReceived = paidAmount;
         updatePayload.paidAmount = paidAmount;
         updatePayload.balanceAmount = Math.max(0, Number(existing.totalAmount || 0) - paidAmount);
+      }
+      if (requestedStatus === "CANCELLED" && getOrderPaidAmount(existing, payments) > 0) {
+        updatePayload.refundStatus = existing.refundStatus || "PENDING";
       }
       if (
         paymentGuardedStatus !== String(existing.status || "").toUpperCase() ||

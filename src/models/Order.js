@@ -58,6 +58,7 @@ const orderSchema = new mongoose.Schema(
     roundOffAmount: { type: Number, default: 0 },
     paymentMethod: { type: String, default: null },
     paymentStatus: { type: String, enum: ["UNPAID", "PENDING", "PAID"], default: "PENDING" },
+    refundStatus: { type: String, enum: ["PENDING", "PROCESSED"], default: "PENDING" },
     amountReceived: { type: Number, default: 0 },
     paidAmount: { type: Number, default: 0 },
     balanceAmount: { type: Number, default: 0 },
