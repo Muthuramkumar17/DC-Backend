@@ -380,9 +380,8 @@ const createOrderCheckout = async (req, res) => {
           pricePending,
         });
       }
-
       if (hasStandaloneSiteVisitConflict(selectedProducts)) {
-        throw checkoutError("This product requires a site visit and must be processed as a separate order.");
+        throw checkoutError("Please book this product separately because it requires a site visit.");
       }
 
       if (groupsByKey.size !== new Set(orderItems.map((item) => item.scheduleGroupKey)).size) {
