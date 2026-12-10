@@ -9,6 +9,7 @@ const ProductPricing = require("../models/ProductPricing.js");
 const Tax = require("../models/Tax.js");
 const TimeSlot = require("../models/TimeSlot.js");
 const Technician = require("../models/Technician.js");
+const User = require("../models/User.js");
 const OrderStatus = require("../models/OrderStatus.js");
 const Payment = require("../models/Payment.js");
 const { ensureDefaultOrderStatuses } = require("./orderStatus.controller.js");
@@ -19,17 +20,15 @@ const {
   findFulfillmentGroup,
   shouldMirrorFulfillmentStatus,
 } = require("../utils/fulfillmentGroupLookup.js");
-const { applySiteVisitQuote } = require("../utils/siteVisitQuote.js");
+const { applySiteVisitQuote, getApprovedSiteVisitQuote } = require("../utils/siteVisitQuote.js");
 const {
   getOrderPaidAmount,
-  getOrderStatusAfterPaymentGuard,
+  getSequentialWorkflowError,
   hasOutstandingOrderPayment,
   isSiteVisitOrder,
 } = require("../utils/orderPaymentState.js");
-const {
-  getSiteVisitStatusForPaymentState,
-  getSiteVisitPaymentStatus,
-} = require("../utils/siteVisitPaymentState.js");
+const { getSiteVisitPaymentStatus } = require("../utils/siteVisitPaymentState.js");
+const { getWorkflowSnapshot } = require("../services/orderWorkflow.service.js");
 const {
   groupOrderBuckets,
   allocateCheckoutPayment,
@@ -47,7 +46,14 @@ const {
 const money = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const checkoutError = (message) => Object.assign(new Error(message), { statusCode: 400 });
 const normalizeGroupKey = (value) => String(value || "").trim().toUpperCase();
-
+const getPayableTotal = (order) => Math.max(
+  0,
+  money(
+    Number(order?.totalAmount || 0) -
+    Number(order?.discountAmount || 0) +
+    Number(order?.roundOffAmount || 0),
+  ),
+);
 const getFulfillmentStatus = (order, group) => {
   const storedStatus = String(group.status || "").toUpperCase();
   if (storedStatus && storedStatus !== "SCHEDULED") return storedStatus;
@@ -70,10 +76,9 @@ const getOverallFulfillmentStatus = (order) => {
     PENDING: 1,
     SITE_VISIT_PENDING: 2,
     QUOTED: 3,
-    CONFIRMED: 4,
-    ASSIGNED: 5,
-    IN_PROGRESS: 6,
-    COMPLETED: 7,
+    ASSIGNED: 4,
+    IN_PROGRESS: 5,
+    COMPLETED: 6,
   };
   return activeStatuses.reduce((earliest, status) =>
     (stage[status] ?? stage.PENDING) < (stage[earliest] ?? stage.PENDING) ? status : earliest,
@@ -83,78 +88,74 @@ const getOverallFulfillmentStatus = (order) => {
 const reconcileOrderPaymentState = async (order, payments = null) => {
   const isSiteVisit = isSiteVisitOrder(order);
   const paidRows = payments || await Payment.find({ orderId: order._id }).lean();
-  const paidAmount = money(paidRows.reduce((sum, payment) => sum + Number(payment.amount || 0), 0));
-  const totalAmount = Number(order?.totalAmount || 0);
-  if (!isSiteVisit) {
-    const reconciledPaidAmount = money(getOrderPaidAmount(order, paidRows));
-    if (
-      hasOutstandingOrderPayment(order, paidRows) &&
-      String(order.status || "").toUpperCase() === "COMPLETED"
-    ) {
-      const now = new Date();
-      const pendingUpdates = {
-        status: "PAYMENT_PENDING",
-        paymentStatus: "PENDING",
-        amountReceived: reconciledPaidAmount,
-        paidAmount: reconciledPaidAmount,
-        balanceAmount: Math.max(0, totalAmount - reconciledPaidAmount),
-        deliveredAt: order.deliveredAt || now,
-      };
-      await Order.findByIdAndUpdate(order._id, {
-        $set: pendingUpdates,
-        $push: {
-          statusHistory: {
-            status: "PAYMENT_PENDING",
-            changedAt: now,
-            note: "Fulfillment completed; payment is pending.",
-          },
-        },
-      });
-      Object.assign(order, pendingUpdates);
-    }
-    return { ...order, paidAmount: reconciledPaidAmount };
-  }
-  if (totalAmount <= 0) return { ...order, paidAmount };
-
-  const hasQuote = Number(order?.siteVisitReport?.quotedAmount || 0) > 0;
-  const currentStatus = String(order.status || "").toUpperCase();
-  const nextStatus = getSiteVisitStatusForPaymentState({
-    status: currentStatus,
-    paidAmount,
-    totalAmount,
-    hasQuote,
-  });
-  const nextPaymentStatus = getSiteVisitPaymentStatus({
-    paidAmount,
-    totalAmount,
-    currentStatus: order.paymentStatus,
-  });
-  const nextGroups = (order.fulfillmentGroups || []).map((group) =>
-    group.type === "SITE_VISIT" && ["CONFIRMED", "PAYMENT_PENDING"].includes(nextStatus)
-      ? { ...group, status: nextStatus }
-      : group,
-  );
-  if (nextStatus !== currentStatus || nextPaymentStatus !== order.paymentStatus || paidAmount !== Number(order.paidAmount || 0)) {
-    await Order.findByIdAndUpdate(order._id, {
-      $set: {
-        status: nextStatus,
-        siteVisitStatus: nextStatus || order.siteVisitStatus,
-        paymentStatus: nextPaymentStatus,
-        amountReceived: paidAmount,
+  const paidAmount = money(getOrderPaidAmount(order, paidRows));
+  const payableTotal = getPayableTotal(order);
+  const hasQuote = !isSiteVisit || Boolean(getApprovedSiteVisitQuote(order));
+  const nextPaymentStatus = hasQuote && payableTotal > 0
+    ? isSiteVisit
+      ? getSiteVisitPaymentStatus({
         paidAmount,
-        balanceAmount: Math.max(0, totalAmount - paidAmount),
-        fulfillmentGroups: nextGroups,
-      },
-    });
-    order.status = nextStatus;
-    order.siteVisitStatus = nextStatus || order.siteVisitStatus;
-    order.paymentStatus = nextPaymentStatus;
-    order.amountReceived = paidAmount;
-    order.paidAmount = paidAmount;
-    order.balanceAmount = Math.max(0, totalAmount - paidAmount);
-    order.fulfillmentGroups = nextGroups;
+        totalAmount: payableTotal,
+        currentStatus: order.paymentStatus,
+      })
+      : paidAmount >= payableTotal
+        ? "PAID"
+        : paidAmount > 0
+          ? "PENDING"
+          : "UNPAID"
+    : paidAmount > 0
+      ? "PENDING"
+      : "UNPAID";
+  const updates = {
+    paymentStatus: nextPaymentStatus,
+    amountReceived: paidAmount,
+    paidAmount,
+    balanceAmount: Math.max(0, payableTotal - paidAmount),
+  };
+  const legacyPaymentPending = (value) => String(value || "").toUpperCase() === "PAYMENT_PENDING";
+
+  if (isSiteVisit) {
+    if (legacyPaymentPending(order.status)) updates.status = "QUOTED";
+    if (legacyPaymentPending(order.siteVisitStatus)) updates.siteVisitStatus = "QUOTED";
+    if (Array.isArray(order.fulfillmentGroups)) {
+      const groups = order.fulfillmentGroups.map((group) => {
+        if (!legacyPaymentPending(group.status)) return group;
+        const plainGroup = typeof group.toObject === "function" ? group.toObject() : { ...group };
+        return { ...plainGroup, status: "QUOTED" };
+      });
+      if (groups.some((group, index) => group !== order.fulfillmentGroups[index])) {
+        updates.fulfillmentGroups = groups;
+      }
+    }
+  } else if (legacyPaymentPending(order.status)) {
+    const activeGroups = (order.fulfillmentGroups || []).filter(
+      (group) => String(group.status || "").toUpperCase() !== "CANCELLED",
+    );
+    const fulfillmentIsComplete = Boolean(order.deliveredAt) || (
+      activeGroups.length > 0 &&
+      activeGroups.every((group) => String(group.status || "").toUpperCase() === "COMPLETED")
+    );
+    updates.status = fulfillmentIsComplete ? "COMPLETED" : "PENDING";
   }
-  return { ...order, paidAmount };
+
+  const changed = Object.entries(updates).some(([field, value]) => {
+    if (field === "fulfillmentGroups") return true;
+    if (field === "amountReceived" || field === "paidAmount" || field === "balanceAmount") {
+      return money(order[field] || 0) !== money(value);
+    }
+    return order[field] !== value;
+  });
+  if (changed) {
+    await Order.findByIdAndUpdate(order._id, { $set: updates });
+    if (typeof order.set === "function") order.set(updates);
+    else Object.assign(order, updates);
+  }
+
+  const result = typeof order.toObject === "function" ? order.toObject() : order;
+  const displayStatus = String(result.status || "").toUpperCase() === "COMPLETED" && hasOutstandingOrderPayment(order, paidRows)
+    ? "PAYMENT_PENDING"
+    : String(result.status || "").toUpperCase();
+  return { ...result, paidAmount, displayStatus };
 };
 
 const resolveRefundStatus = (order) => {
@@ -567,10 +568,26 @@ const createOrder = async (req, res) => {
 
 const getOrders = async (req, res) => {
   try {
-    const items = await Order.find()
-      .populate("customerId", "fullName mobile")
-      .sort({ createdAt: -1 })
+    await ensureDefaultOrderStatuses();
+    const definitions = await OrderStatus.find({ isActive: { $ne: false } })
+      .sort({ displayOrder: 1, code: 1 })
       .lean();
+    const actor = await User.findById(req.user?.userId)
+      .populate("roleId", "canCreate canUpdate")
+      .lean();
+    const canWrite = Boolean(actor?.roleId?.canCreate || actor?.roleId?.canUpdate);
+    const requestedLimit = Number(req.query.limit);
+    const customerId = String(req.query.customerId || "").trim();
+    if (customerId && !mongoose.isValidObjectId(customerId)) {
+      return errorResponse(res, "Invalid customer filter.", 400);
+    }
+    let orderQuery = Order.find(customerId ? { customerId } : {})
+      .populate("customerId", "fullName mobile")
+      .sort({ createdAt: -1 });
+    if (Number.isSafeInteger(requestedLimit) && requestedLimit > 0) {
+      orderQuery = orderQuery.limit(Math.min(requestedLimit, 1000));
+    }
+    const items = await orderQuery.lean();
     const orderIds = items.map((item) => item._id);
     const payments = await Payment.find({ orderId: { $in: orderIds } }).lean();
     const paymentsByOrder = new Map();
@@ -582,11 +599,24 @@ const getOrders = async (req, res) => {
     const reconciledItems = await Promise.all(
       items.map((item) => reconcileOrderPaymentState(item, paymentsByOrder.get(String(item._id)) || [])),
     );
-    return successResponse(
-      res,
-      reconciledItems.map((item) => ({ ...item, refundStatus: resolveRefundStatus(item) })),
-      "Orders fetched successfully",
-    );
+    const workflowItems = await Promise.all(reconciledItems.map(async (item) => {
+      const workflow = await getWorkflowSnapshot(item, {
+        payments: paymentsByOrder.get(String(item._id)) || [],
+        canWrite,
+        definitions,
+      });
+      const fulfillmentGroups = (item.fulfillmentGroups || []).map((group) => ({
+        ...group,
+        workflow: workflow.fulfillmentGroups.find((entry) => entry.key === group.key && entry.type === group.type)?.workflow || null,
+      }));
+      return {
+        ...item,
+        fulfillmentGroups,
+        refundStatus: resolveRefundStatus(item),
+        workflow,
+      };
+    }));
+    return successResponse(res, workflowItems, "Orders fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };
 
@@ -597,25 +627,101 @@ const getOrderById = async (req, res) => {
       .populate("addressId")
       .populate("technicianId", "name")
       .populate("fulfillmentGroups.technicianId", "name")
+      .populate("items.productId", "productName productCode imageUrl requiresSiteVisit")
       .populate("items.variantId", "skillIds")
       .lean();
     if (!item) return errorResponse(res, "Order not found", 404);
     const payments = await Payment.find({ orderId: item._id }).sort({ installmentNumber: 1, createdAt: 1 }).lean();
     const reconciled = await reconcileOrderPaymentState(item, payments);
+    const actor = await User.findById(req.user?.userId).populate("roleId", "canCreate canUpdate").lean();
+    const workflow = await getWorkflowSnapshot(reconciled, { payments, canWrite: Boolean(actor?.roleId?.canCreate || actor?.roleId?.canUpdate) });
+    const fulfillmentGroups = (reconciled.fulfillmentGroups || []).map((group) => ({
+      ...group,
+      workflow: workflow.fulfillmentGroups.find((entry) => entry.key === group.key && entry.type === group.type)?.workflow || null,
+    }));
     return successResponse(
       res,
-      { ...reconciled, refundStatus: resolveRefundStatus(reconciled), payments },
+      { ...reconciled, fulfillmentGroups, refundStatus: resolveRefundStatus(reconciled), payments, workflow },
       "Order fetched successfully",
     );
   } catch (error) { return errorResponse(res, error.message); }
+};
+
+const getOrderSummary = async (req, res) => {
+  try {
+    const orders = await Order.find({ isActive: { $ne: false } })
+      .select("orderNumber customerId status installationDate preferredDeliveryDate siteVisitDate fulfillmentGroups createdAt")
+      .populate("customerId", "fullName mobile")
+      .lean();
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    const todayOrders = orders.filter((order) => String(order.createdAt || "").slice(0, 10) === today);
+    return successResponse(res, {
+      kpis: {
+        ordersToday: todayOrders.length,
+        pendingOrders: orders.filter((order) => !["COMPLETED", "CANCELLED"].includes(String(order.status || "").toUpperCase())).length,
+        completedOrders: orders.filter((order) => String(order.status || "").toUpperCase() === "COMPLETED").length,
+      },
+      todayOrders,
+    }, "Order summary fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
 };
 
 const updateOrder = async (req, res) => {
   try {
     const existing = await Order.findById(req.params.id);
     if (!existing) return errorResponse(res, "Order not found", 404);
+    const expectedVersion = req.body?.expectedVersion ?? req.headers["if-match"];
+    if (expectedVersion !== undefined && Number(expectedVersion) !== Number(existing.workflowVersion || 0)) {
+      return errorResponse(res, "The order changed in another session. Refresh and try again.", 409);
+    }
+    if (["COMPLETED", "CANCELLED"].includes(String(existing.status || "").toUpperCase())) {
+      return errorResponse(res, "A completed or cancelled order cannot be changed.", 400);
+    }
+    if (
+      String(existing.status || "").toUpperCase() === "PAYMENT_PENDING" ||
+      String(existing.siteVisitStatus || "").toUpperCase() === "PAYMENT_PENDING" ||
+      (existing.fulfillmentGroups || []).some(
+        (group) => String(group.status || "").toUpperCase() === "PAYMENT_PENDING",
+      )
+    ) {
+      await reconcileOrderPaymentState(existing);
+    }
+    const protectedFields = [
+      "totalAmount",
+      "subtotal",
+      "taxAmount",
+      "discountAmount",
+      "roundOffAmount",
+      "paymentStatus",
+      "paidAmount",
+      "amountReceived",
+      "balanceAmount",
+      "siteVisitReport",
+      "siteVisitStatus",
+      "fulfillmentGroups",
+      "items",
+      "technicianId",
+      "statusHistory",
+    ];
+    const requestFields = Object.keys(req.body || {});
+    const protectedField = requestFields.find((field) =>
+      protectedFields.some((protectedName) =>
+        field === protectedName ||
+        field.startsWith(`${protectedName}.`) ||
+        field.startsWith(`${protectedName}[`),
+      ),
+    );
+    if (protectedField) {
+      return errorResponse(res, `${protectedField} can only be changed through its dedicated workflow.`, 400);
+    }
+    if (requestFields.some((field) => field.startsWith("$"))) {
+      return errorResponse(res, "Database update operators are not accepted.", 400);
+    }
 
     const updatePayload = { ...req.body, updatedBy: req.user?.userId || null };
+    delete updatePayload.expectedVersion;
     const scheduleFields = ["date", "timeSlotId", "startTime", "endTime"];
     if (scheduleFields.some((field) => req.body[field] !== undefined)) {
       if (scheduleFields.some((field) => !req.body[field])) {
@@ -698,30 +804,42 @@ const updateOrder = async (req, res) => {
       delete updatePayload.slotKey;
     }
 
-    const requestedStatus = String(req.body.status || "").trim().toUpperCase();
-    if (requestedStatus && requestedStatus !== String(existing.status || "").toUpperCase()) {
+    const rawRequestedStatus = String(req.body.status || "").trim().toUpperCase();
+    const requestedStatus = rawRequestedStatus;
+    const siteVisitGroup = (existing.fulfillmentGroups || []).find((group) => group.type === "SITE_VISIT");
+    const currentWorkflowStatus = isSiteVisitOrder(existing)
+      ? siteVisitGroup
+        ? getFulfillmentStatus(existing, siteVisitGroup)
+        : String(existing.siteVisitStatus || existing.status || "").toUpperCase()
+      : String(existing.status || "").toUpperCase();
+    if (requestedStatus && requestedStatus !== currentWorkflowStatus) {
+      if (["COMPLETED", "CANCELLED"].includes(String(existing.status || "").toUpperCase())) {
+        return errorResponse(res, "A completed or cancelled order cannot be moved to another status.", 400);
+      }
       await ensureDefaultOrderStatuses();
-      const payments = ["COMPLETED", "CANCELLED"].includes(requestedStatus)
+      const payments = ["CANCELLED", "COMPLETED"].includes(requestedStatus)
         ? await Payment.find({ orderId: existing._id }).lean()
         : [];
-      const paymentGuardedStatus = getOrderStatusAfterPaymentGuard(existing, requestedStatus, payments);
-      const isPaymentBlockedCompletion =
-        requestedStatus === "COMPLETED" && paymentGuardedStatus === "PAYMENT_PENDING";
-      const shouldRecordBlockedCompletion =
-        isPaymentBlockedCompletion &&
-        (
-          String(existing.status || "").toUpperCase() !== "PAYMENT_PENDING" ||
-          !existing.deliveredAt
-        );
       const [currentStatusDoc, targetStatusDoc] = await Promise.all([
-        existing.status ? OrderStatus.findOne({ code: existing.status, isActive: { $ne: false } }).lean() : null,
+        currentWorkflowStatus
+          ? OrderStatus.findOne({ code: currentWorkflowStatus, isActive: { $ne: false } }).lean()
+          : null,
         OrderStatus.findOne({ code: requestedStatus, isActive: { $ne: false } }).lean(),
       ]);
       if (!targetStatusDoc) {
         return errorResponse(res, `Invalid order status: ${requestedStatus}`, 400);
       }
+      const sequentialError = currentStatusDoc
+        ? getSequentialWorkflowError(
+          currentStatusDoc,
+          targetStatusDoc,
+          isSiteVisitOrder(existing) ? "SITE_VISIT" : "ORDER",
+        )
+        : null;
+      if (sequentialError) {
+        return errorResponse(res, sequentialError, 400);
+      }
       if (
-        !isPaymentBlockedCompletion &&
         currentStatusDoc &&
         Array.isArray(currentStatusDoc.allowedTransitions) &&
         currentStatusDoc.allowedTransitions.length > 0 &&
@@ -729,37 +847,74 @@ const updateOrder = async (req, res) => {
       ) {
         return errorResponse(
           res,
-          `Cannot transition order from ${existing.status} to ${requestedStatus}`,
+          `Cannot transition order from ${currentWorkflowStatus} to ${requestedStatus}`,
           400
         );
       }
 
-      updatePayload.status = paymentGuardedStatus;
+      const hasSiteVisitFlow = isSiteVisitOrder(existing);
+      const quoteAmount = getApprovedSiteVisitQuote(existing);
+      const hasAssignedTechnician = Boolean(
+        existing.technicianId ||
+        (existing.fulfillmentGroups || []).some((group) => group.technicianId),
+      );
+      if (
+        hasSiteVisitFlow &&
+        ["ASSIGNED", "IN_PROGRESS", "COMPLETED"].includes(requestedStatus) &&
+        !quoteAmount
+      ) {
+        return errorResponse(res, "Save an approved site-visit quote before continuing the workflow.", 400);
+      }
+      if (requestedStatus === "ASSIGNED" && !hasAssignedTechnician) {
+        return errorResponse(res, "Assign a technician before moving the order to Assigned.", 400);
+      }
+      if (["IN_PROGRESS", "COMPLETED"].includes(requestedStatus) && !hasAssignedTechnician) {
+        return errorResponse(res, "Assign a technician before advancing the order.", 400);
+      }
+      updatePayload.status = requestedStatus;
+      if (hasSiteVisitFlow) {
+        updatePayload.siteVisitStatus = requestedStatus;
+        const currentGroups = Array.isArray(updatePayload.fulfillmentGroups)
+          ? updatePayload.fulfillmentGroups
+          : existing.fulfillmentGroups || [];
+        if (currentGroups.some((group) => group.type === "SITE_VISIT")) {
+          const nextGroups = currentGroups.map((group) =>
+            group.type === "SITE_VISIT"
+              ? {
+                ...(typeof group.toObject === "function" ? group.toObject() : group),
+                status: requestedStatus,
+                statusHistory: [
+                  ...(group.statusHistory || []),
+                  ...(requestedStatus !== currentWorkflowStatus
+                    ? [{
+                      status: requestedStatus,
+                      changedAt: new Date(),
+                      changedBy: req.user?.userId || null,
+                      note: req.body.note || req.body.cancelReason || null,
+                    }]
+                    : []),
+                ],
+              }
+              : (typeof group.toObject === "function" ? group.toObject() : group),
+          );
+          updatePayload.fulfillmentGroups = nextGroups;
+        }
+      }
       if (requestedStatus === "COMPLETED" && !existing.deliveredAt) {
         updatePayload.deliveredAt = new Date();
-      }
-      if (isPaymentBlockedCompletion) {
-        const paidAmount = money(getOrderPaidAmount(existing, payments));
-        updatePayload.paymentStatus = "PENDING";
-        updatePayload.amountReceived = paidAmount;
-        updatePayload.paidAmount = paidAmount;
-        updatePayload.balanceAmount = Math.max(0, Number(existing.totalAmount || 0) - paidAmount);
       }
       if (requestedStatus === "CANCELLED" && getOrderPaidAmount(existing, payments) > 0) {
         updatePayload.refundStatus = existing.refundStatus || "PENDING";
       }
-      if (
-        paymentGuardedStatus !== String(existing.status || "").toUpperCase() ||
-        shouldRecordBlockedCompletion
-      ) {
+      if (requestedStatus !== currentWorkflowStatus) {
         updatePayload.$push = {
           statusHistory: {
-            status: paymentGuardedStatus,
+            status: requestedStatus,
             changedAt: new Date(),
             changedBy: req.user?.userId || null,
-            note: isPaymentBlockedCompletion
-              ? "Fulfillment completed; payment is pending."
-              : req.body.note || req.body.cancelReason || null,
+            note: req.body.note || req.body.cancelReason || null,
+            reason: req.body.reason || req.body.cancelReason || req.body.note || null,
+            source: req.body.source === "UI" ? "UI" : "API",
           },
         };
       }
@@ -767,7 +922,14 @@ const updateOrder = async (req, res) => {
 
     const { $push, ...setFields } = updatePayload;
     const mongoUpdate = $push ? { $set: setFields, $push } : { $set: setFields };
-    const item = await Order.findByIdAndUpdate(req.params.id, mongoUpdate, { new: true, runValidators: true });
+    mongoUpdate.$inc = { workflowVersion: 1 };
+    const versionFilter = expectedVersion === undefined
+      ? { _id: req.params.id }
+      : Number(expectedVersion) === 0
+        ? { _id: req.params.id, $or: [{ workflowVersion: 0 }, { workflowVersion: { $exists: false } }] }
+        : { _id: req.params.id, workflowVersion: Number(expectedVersion) };
+    const item = await Order.findOneAndUpdate(versionFilter, mongoUpdate, { new: true, runValidators: true });
+    if (!item) return errorResponse(res, "The order changed in another session. Refresh and try again.", 409);
     return successResponse(res, item, "Order updated successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };
@@ -777,24 +939,42 @@ const updateSiteVisitQuote = async (req, res) => {
     await ensureDefaultOrderStatuses();
     const order = await Order.findById(req.params.id);
     if (!order) return errorResponse(res, "Order not found", 404);
-    applySiteVisitQuote(order, req.body?.quotedAmount);
-    const paidAmount = Number(order.paidAmount ?? order.amountReceived ?? 0);
-    const previousStatus = String(order.status || "").toUpperCase();
-    const paymentPending = paidAmount + 0.01 < Number(order.totalAmount || 0);
-    if (paymentPending) {
-      order.status = "PAYMENT_PENDING";
-      order.siteVisitStatus = "PAYMENT_PENDING";
-      if (previousStatus !== "PAYMENT_PENDING") {
-        if (!Array.isArray(order.statusHistory)) order.statusHistory = [];
-        order.statusHistory.push({
-          status: "PAYMENT_PENDING",
-          changedAt: new Date(),
-          changedBy: req.user?.userId || null,
-          note: "Site-visit quote recorded; payment is pending.",
-        });
+    const expectedVersion = req.body?.expectedVersion ?? req.headers["if-match"];
+    if (expectedVersion !== undefined && Number(expectedVersion) !== Number(order.workflowVersion || 0)) {
+      return errorResponse(res, "The order changed in another session. Refresh and try again.", 409);
+    }
+    if (String(order.status || "").toUpperCase() === "CANCELLED") {
+      return errorResponse(res, "A quote cannot be approved for a cancelled order.", 400);
+    }
+    const paymentRows = await Payment.find({ orderId: order._id }).select("amount").lean();
+    const paidAmount = money(getOrderPaidAmount(order, paymentRows));
+    if (paidAmount > 0 || String(order.paymentStatus || "").toUpperCase() === "PAID") {
+      return errorResponse(res, "The site-visit quote cannot be approved or changed after a payment has been recorded.", 400);
+    }
+    if (String(order.status || "").toUpperCase() === "PAYMENT_PENDING") order.status = "QUOTED";
+    if (String(order.siteVisitStatus || "").toUpperCase() === "PAYMENT_PENDING") {
+      order.siteVisitStatus = "QUOTED";
+    }
+    for (const group of order.fulfillmentGroups || []) {
+      if (group.type === "SITE_VISIT" && String(group.status || "").toUpperCase() === "PAYMENT_PENDING") {
+        group.status = "QUOTED";
       }
     }
+    const quotedAmount = Number(req.body?.quotedAmount);
+    const discountAmount = Number(req.body?.discountAmount || 0);
+    if (!Number.isFinite(discountAmount) || discountAmount < 0 || discountAmount > quotedAmount) {
+      return errorResponse(res, "Discount must be between zero and the quotation amount.", 400);
+    }
+    applySiteVisitQuote(order, quotedAmount);
+    order.paidAmount = paidAmount;
+    order.amountReceived = paidAmount;
+    order.paymentStatus = "UNPAID";
+    order.discountAmount = money(discountAmount);
+    order.roundOffAmount = 0;
+    order.siteVisitReport.notes = String(req.body?.remarks || "").trim() || order.siteVisitReport.notes || null;
+    order.balanceAmount = getPayableTotal(order);
     order.updatedBy = req.user?.userId || null;
+    order.workflowVersion = Number(order.workflowVersion || 0) + 1;
     const hasPersistedGroups = Array.isArray(order.fulfillmentGroups) && order.fulfillmentGroups.length > 0;
     await order.save({ validateBeforeSave: hasPersistedGroups });
     return successResponse(res, order, "Site-visit quote saved successfully");
@@ -822,6 +1002,22 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
       ? existingOrder
       : await Order.findById(req.params.id);
     if (!order) return errorResponse(res, "Order not found", 404);
+    const expectedVersion = req.body?.expectedVersion ?? req.headers["if-match"];
+    if (expectedVersion !== undefined && Number(expectedVersion) !== Number(order.workflowVersion || 0)) {
+      return errorResponse(res, "The order changed in another session. Refresh and try again.", 409);
+    }
+    if (["COMPLETED", "CANCELLED"].includes(String(order.status || "").toUpperCase())) {
+      return errorResponse(res, "A completed or cancelled order cannot be changed.", 400);
+    }
+    if (
+      String(order.status || "").toUpperCase() === "PAYMENT_PENDING" ||
+      String(order.siteVisitStatus || "").toUpperCase() === "PAYMENT_PENDING" ||
+      (order.fulfillmentGroups || []).some(
+        (entry) => String(entry.status || "").toUpperCase() === "PAYMENT_PENDING",
+      )
+    ) {
+      await reconcileOrderPaymentState(order);
+    }
     const fulfillmentGroups = Array.isArray(order.fulfillmentGroups) ? order.fulfillmentGroups : [];
     const hadPersistedFulfillmentGroups = fulfillmentGroups.length > 0;
     let group = findFulfillmentGroup(fulfillmentGroups, groupKey, req.body.groupType);
@@ -845,6 +1041,21 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
       [group.key, group.type, groupKey, req.body.groupType].map(normalizeGroupKey).filter(Boolean),
     );
     if (!group.key) group.key = group.type;
+
+    const currentStatusCode = getFulfillmentStatus(order, group);
+    const isSiteVisitFlow = group.type === "SITE_VISIT" || isSiteVisitOrder(order);
+    const quoteAmount = getApprovedSiteVisitQuote(order);
+    if (technicianId !== undefined) {
+      if (["IN_PROGRESS", "COMPLETED"].includes(currentStatusCode)) {
+        return errorResponse(res, "Technician assignment is locked after work has started.", 400);
+      }
+      if (isSiteVisitFlow && !quoteAmount) {
+        return errorResponse(res, "Save an approved site-visit quote before assigning a technician.", 400);
+      }
+      if (!["PENDING", "SITE_VISIT_PENDING", "QUOTED", "ASSIGNED"].includes(currentStatusCode)) {
+        return errorResponse(res, "Place or quote the order before assigning a technician.", 400);
+      }
+    }
 
     let technician = null;
     if (technicianId !== undefined) {
@@ -879,12 +1090,10 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
       }
     }
 
-    const currentStatusCode = getFulfillmentStatus(order, group);
     let nextStatusCode = requestedStatus || currentStatusCode;
 
-    if (technician && !requestedStatus && group.type !== "SITE_VISIT" && currentStatusCode !== "ASSIGNED") {
-      const currentStatus = await OrderStatus.findOne({ code: currentStatusCode, isActive: { $ne: false } }).lean();
-      if (currentStatus?.allowedTransitions?.includes("ASSIGNED")) nextStatusCode = "ASSIGNED";
+    if (technician && !requestedStatus && currentStatusCode !== "ASSIGNED") {
+      nextStatusCode = "ASSIGNED";
     }
 
     const [currentStatusRecord, targetStatusRecord] = await Promise.all([
@@ -892,6 +1101,14 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
       OrderStatus.findOne({ code: nextStatusCode, isActive: { $ne: false } }).lean(),
     ]);
     if (!targetStatusRecord) return errorResponse(res, `Invalid fulfillment status: ${nextStatusCode}`, 400);
+    if (currentStatusCode !== nextStatusCode) {
+      const sequentialError = getSequentialWorkflowError(
+        currentStatusRecord,
+        targetStatusRecord,
+        group.type === "SITE_VISIT" ? "SITE_VISIT" : "ORDER",
+      );
+      if (sequentialError) return errorResponse(res, sequentialError, 400);
+    }
     if (
       currentStatusCode !== nextStatusCode &&
       currentStatusRecord &&
@@ -905,14 +1122,18 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
       return errorResponse(res, "A technician cannot be assigned to a completed or cancelled fulfillment.", 400);
     }
     if (
+      isSiteVisitFlow &&
+      ["ASSIGNED", "IN_PROGRESS", "COMPLETED"].includes(nextStatusCode) &&
+      !quoteAmount
+    ) {
+      return errorResponse(res, "Save an approved site-visit quote before continuing the workflow.", 400);
+    }
+    if (
       ["ASSIGNED", "IN_PROGRESS", "COMPLETED"].includes(nextStatusCode) &&
       !(technician?._id || group.technicianId)
     ) {
       return errorResponse(res, "Assign a technician before advancing this fulfillment status.", 400);
     }
-    const paymentRows = nextStatusCode === "COMPLETED"
-      ? await Payment.find({ orderId: order._id }).lean()
-      : [];
     const now = new Date();
     if (!isLegacySiteVisitGroup) {
       if (technician) group.technicianId = technician._id;
@@ -924,6 +1145,8 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
           changedAt: now,
           changedBy: req.user?.userId || null,
           note: req.body.note || (technician ? `Assigned to ${technician.name}` : null),
+          reason: req.body.reason || req.body.note || null,
+          source: req.body.source === "UI" ? "UI" : "API",
         });
       }
     }
@@ -934,62 +1157,42 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
     if (group.type === "SITE_VISIT") order.siteVisitStatus = nextStatusCode;
     if (shouldMirrorFulfillmentStatus(group.type, fulfillmentGroups.length, isLegacySiteVisitGroup)) {
       const previousOrderStatus = String(order.status || "").toUpperCase();
-      const nextOrderStatus = getOrderStatusAfterPaymentGuard(order, nextStatusCode, paymentRows);
-      order.status = nextOrderStatus;
+      order.status = nextStatusCode;
       order.technicianId = group.technicianId || null;
       if (nextStatusCode === "COMPLETED" && group.type !== "SITE_VISIT") {
         order.deliveredAt = order.deliveredAt || now;
       }
-      if (nextOrderStatus === "PAYMENT_PENDING" && nextStatusCode === "COMPLETED") {
-        const paidAmount = money(getOrderPaidAmount(order, paymentRows));
-        order.paymentStatus = "PENDING";
-        order.amountReceived = paidAmount;
-        order.paidAmount = paidAmount;
-        order.balanceAmount = Math.max(0, Number(order.totalAmount || 0) - paidAmount);
-      }
-      if (
-        previousOrderStatus !== nextOrderStatus ||
-        (nextOrderStatus === "PAYMENT_PENDING" && !order.statusHistory?.some(
-          (entry) => entry.status === "PAYMENT_PENDING" && entry.note === "Fulfillment completed; payment is pending.",
-        ))
-      ) {
+      if (previousOrderStatus !== nextStatusCode) {
         if (!Array.isArray(order.statusHistory)) order.statusHistory = [];
         order.statusHistory.push({
-          status: nextOrderStatus,
+          status: nextStatusCode,
           changedAt: now,
           changedBy: req.user?.userId || null,
-          note: nextOrderStatus === "PAYMENT_PENDING"
-            ? "Fulfillment completed; payment is pending."
-            : req.body.note || (technician ? `Assigned to ${technician.name}` : null),
+          note: req.body.note || (technician ? `Assigned to ${technician.name}` : null),
+          reason: req.body.reason || req.body.note || null,
+          source: req.body.source === "UI" ? "UI" : "API",
         });
       }
     } else if (currentStatusCode !== nextStatusCode) {
       const computedStatus = getOverallFulfillmentStatus(order);
-      const overallStatus = getOrderStatusAfterPaymentGuard(order, computedStatus, paymentRows);
       if (computedStatus === "COMPLETED") {
         order.deliveredAt = order.deliveredAt || now;
       }
-      if (computedStatus === "COMPLETED" && overallStatus === "PAYMENT_PENDING") {
-        const paidAmount = money(getOrderPaidAmount(order, paymentRows));
-        order.paymentStatus = "PENDING";
-        order.amountReceived = paidAmount;
-        order.paidAmount = paidAmount;
-        order.balanceAmount = Math.max(0, Number(order.totalAmount || 0) - paidAmount);
-      }
-      if (overallStatus !== order.status) {
-        order.status = overallStatus;
+      if (computedStatus !== order.status) {
+        order.status = computedStatus;
         if (!Array.isArray(order.statusHistory)) order.statusHistory = [];
         order.statusHistory.push({
-          status: overallStatus,
+          status: computedStatus,
           changedAt: now,
           changedBy: req.user?.userId || null,
-          note: overallStatus === "PAYMENT_PENDING"
-            ? "Fulfillment completed; payment is pending."
-            : `Overall status updated after ${group.type.toLowerCase().replace("_", " ")} status changed.`,
+          note: `Overall status updated after ${group.type.toLowerCase().replace("_", " ")} status changed.`,
+          reason: req.body.reason || req.body.note || null,
+          source: req.body.source === "UI" ? "UI" : "API",
         });
       }
     }
     order.updatedBy = req.user?.userId || null;
+    order.workflowVersion = Number(order.workflowVersion || 0) + 1;
     // Older site-visit orders may not satisfy newer required fulfillment-group
     // fields. Save their status/technician changes without revalidating the
     // entire legacy document.
@@ -1004,6 +1207,9 @@ const assignTechnician = async (req, res) => {
   try {
     const order = await Order.findById(req.params.id);
     if (!order) return errorResponse(res, "Order not found", 404);
+    if (String(order.status || "").toUpperCase() === "PAYMENT_PENDING") {
+      await reconcileOrderPaymentState(order);
+    }
     const fulfillmentGroups = Array.isArray(order.fulfillmentGroups) ? order.fulfillmentGroups : [];
     if (fulfillmentGroups.length > 1) {
       return errorResponse(res, "Specify a fulfillment group when assigning a technician to a multi-group order.", 400);
@@ -1025,6 +1231,21 @@ const assignTechnician = async (req, res) => {
       return errorResponse(res, `${technician.name} is currently unavailable and cannot be assigned`, 400);
     }
     await ensureDefaultOrderStatuses();
+    const currentWorkflowStatus = String(
+      isSiteVisitOrder(order) ? order.siteVisitStatus || order.status : order.status || "",
+    ).toUpperCase();
+    if (
+      [order.status, order.siteVisitStatus]
+        .some((status) => ["IN_PROGRESS", "COMPLETED"].includes(String(status || "").toUpperCase()))
+    ) {
+      return errorResponse(res, "Technician assignment is locked after work has started.", 400);
+    }
+    if (isSiteVisitOrder(order) && !getApprovedSiteVisitQuote(order)) {
+      return errorResponse(res, "Save an approved site-visit quote before assigning a technician.", 400);
+    }
+    if (!["PENDING", "SITE_VISIT_PENDING", "QUOTED", "ASSIGNED"].includes(currentWorkflowStatus)) {
+      return errorResponse(res, "Place or quote the order before assigning a technician.", 400);
+    }
     const [currentStatus, assignedStatus] = await Promise.all([
       order.status
         ? OrderStatus.findOne({ code: order.status, isActive: { $ne: false } }).lean()
@@ -1034,7 +1255,9 @@ const assignTechnician = async (req, res) => {
     const canTransitionToAssigned =
       assignedStatus &&
       order.status !== assignedStatus.code &&
-      (!currentStatus || (currentStatus.allowedTransitions || []).includes(assignedStatus.code));
+      currentStatus &&
+      !getSequentialWorkflowError(currentStatus, assignedStatus, "ORDER") &&
+      (currentStatus.allowedTransitions || []).includes(assignedStatus.code);
     if (canTransitionToAssigned) {
       order.status = assignedStatus.code;
       if (!Array.isArray(order.statusHistory)) order.statusHistory = [];
@@ -1043,10 +1266,13 @@ const assignTechnician = async (req, res) => {
         changedAt: new Date(),
         changedBy: req.user?.userId || null,
         note: `Assigned to ${technician.name}`,
+        reason: req.body.reason || null,
+        source: req.body.source === "UI" ? "UI" : "API",
       });
     }
     order.technicianId = technician._id;
     order.updatedBy = req.user?.userId || null;
+    order.workflowVersion = Number(order.workflowVersion || 0) + 1;
     await order.save();
     return successResponse(res, order, "Technician assigned successfully");
   } catch (error) {
@@ -1072,5 +1298,6 @@ module.exports = {
   assignTechnician,
   updateFulfillmentGroup,
   deleteOrder,
+  getOrderSummary,
 };
 

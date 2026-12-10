@@ -1,6 +1,10 @@
 const money = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const quoteError = (message) => Object.assign(new Error(message), { statusCode: 400 });
-const QUOTED_STATUSES = new Set(["QUOTED", "CONFIRMED", "ASSIGNED", "IN_PROGRESS", "COMPLETED"]);
+const getApprovedSiteVisitQuote = (order) => {
+  const quote = Number(order?.siteVisitReport?.quotedAmount || 0);
+  const orderTotal = Number(order?.totalAmount || 0);
+  return quote > 0 && Math.abs(quote - orderTotal) <= 0.01 ? quote : 0;
+};
 
 const applySiteVisitQuote = (order, rawAmount) => {
   const amount = Number(rawAmount);
@@ -14,8 +18,11 @@ const applySiteVisitQuote = (order, rawAmount) => {
   const status = storedGroupStatus && storedGroupStatus !== "SCHEDULED"
     ? storedGroupStatus
     : String(order.siteVisitStatus || order.status || "").trim().toUpperCase();
-  if (!QUOTED_STATUSES.has(status)) {
-    throw quoteError("A quote can be entered after the site visit status is Quoted.");
+  if (!["QUOTED", "ASSIGNED"].includes(status)) {
+    throw quoteError("A quote can be entered after the site visit status is Quoted or Assigned.");
+  }
+  if (Number(order.paidAmount || order.amountReceived || 0) > 0) {
+    throw quoteError("The quote cannot be changed after a payment has been recorded.");
   }
 
   const items = Array.isArray(order.items) ? order.items : [];
@@ -53,4 +60,4 @@ const applySiteVisitQuote = (order, rawAmount) => {
   return order;
 };
 
-module.exports = { applySiteVisitQuote };
+module.exports = { applySiteVisitQuote, getApprovedSiteVisitQuote };

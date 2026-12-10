@@ -9,6 +9,9 @@ const orderStatusSchema = new mongoose.Schema(
     isInitial: { type: Boolean, default: false },
     isTerminal: { type: Boolean, default: false },
     isCancellation: { type: Boolean, default: false },
+    workflowGroup: { type: String, trim: true, default: "PENDING" },
+    tone: { type: String, trim: true, default: "neutral" },
+    workflowAction: { type: String, trim: true, default: null },
     icon: { type: String, default: "status", trim: true },
     displayOrder: { type: Number, default: 0 },
     trackingSteps: [{

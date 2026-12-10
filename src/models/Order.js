@@ -39,6 +39,8 @@ const orderSchema = new mongoose.Schema(
         changedAt: { type: Date, default: Date.now },
         changedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
         note: { type: String, default: null },
+        reason: { type: String, default: null },
+        source: { type: String, enum: ["UI", "API", "SYSTEM"], default: "API" },
       }],
     }],
     items: [{
@@ -71,11 +73,14 @@ const orderSchema = new mongoose.Schema(
       changedAt: { type: Date, default: Date.now },
       changedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
       note: { type: String, default: null },
+      reason: { type: String, default: null },
+      source: { type: String, enum: ["UI", "API", "SYSTEM"], default: "API" },
     }],
     deliveredAt: { type: Date, default: null },
     cancelReason: { type: String, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    workflowVersion: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true, versionKey: false }
 );

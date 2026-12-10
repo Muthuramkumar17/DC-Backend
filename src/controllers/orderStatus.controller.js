@@ -1,4 +1,6 @@
 const OrderStatus = require("../models/OrderStatus.js");
+const Order = require("../models/Order.js");
+const { getApprovedSiteVisitQuote } = require("../utils/siteVisitQuote.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
 
 const DEFAULT_ORDER_STATUSES = [
@@ -6,9 +8,11 @@ const DEFAULT_ORDER_STATUSES = [
     code: "DRAFT",
     label: "Draft",
     stageIndex: 0,
-    allowedTransitions: ["PENDING", "SITE_VISIT_PENDING", "CONFIRMED", "ASSIGNED", "CANCELLED"],
+    allowedTransitions: ["PENDING", "SITE_VISIT_PENDING", "ASSIGNED", "CANCELLED"],
     isInitial: true,
     isTerminal: false,
+    workflowGroup: "PENDING",
+    tone: "neutral",
     displayOrder: 1,
     icon: "document",
     trackingSteps: [],
@@ -17,9 +21,11 @@ const DEFAULT_ORDER_STATUSES = [
     code: "PENDING",
     label: "Pending",
     stageIndex: 0,
-    allowedTransitions: ["SITE_VISIT_PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS", "CANCELLED"],
+    allowedTransitions: ["SITE_VISIT_PENDING", "ASSIGNED", "IN_PROGRESS", "CANCELLED"],
     isInitial: true,
     isTerminal: false,
+    workflowGroup: "PENDING",
+    tone: "neutral",
     displayOrder: 2,
     icon: "receipt",
     trackingSteps: [
@@ -31,9 +37,11 @@ const DEFAULT_ORDER_STATUSES = [
     code: "SITE_VISIT_PENDING",
     label: "Site Visit",
     stageIndex: 1,
-    allowedTransitions: ["QUOTED", "CONFIRMED", "ASSIGNED", "CANCELLED"],
+    allowedTransitions: ["QUOTED", "ASSIGNED", "CANCELLED"],
     isInitial: true,
     isTerminal: false,
+    workflowGroup: "PENDING",
+    tone: "siteVisit",
     displayOrder: 3,
     icon: "location",
     trackingSteps: [
@@ -44,9 +52,11 @@ const DEFAULT_ORDER_STATUSES = [
     code: "QUOTED",
     label: "Quoted",
     stageIndex: 1,
-    allowedTransitions: ["PAYMENT_PENDING", "CONFIRMED", "ASSIGNED", "CANCELLED"],
+    allowedTransitions: ["ASSIGNED", "CANCELLED"],
     isInitial: false,
     isTerminal: false,
+    workflowGroup: "PENDING",
+    tone: "quote",
     displayOrder: 4,
     icon: "quote",
     trackingSteps: [
@@ -57,29 +67,15 @@ const DEFAULT_ORDER_STATUSES = [
     code: "PAYMENT_PENDING",
     label: "Payment Pending",
     stageIndex: 2,
-    allowedTransitions: ["CONFIRMED", "CANCELLED"],
+    allowedTransitions: ["CANCELLED"],
+    isActive: true,
     isInitial: false,
     isTerminal: false,
+    workflowGroup: "PENDING",
+    tone: "neutral",
     displayOrder: 5,
     icon: "pending",
-    trackingSteps: [
-      { flow: "ORDER", sequence: 4, label: "Payment Pending", shortLabel: "Payment" },
-      { flow: "SITE_VISIT", sequence: 3, label: "Payment Pending", shortLabel: "Payment" },
-    ],
-  },
-  {
-    code: "CONFIRMED",
-    label: "Confirmed",
-    stageIndex: 1,
-    allowedTransitions: ["ASSIGNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"],
-    isInitial: false,
-    isTerminal: false,
-    displayOrder: 5,
-    icon: "verified",
-    trackingSteps: [
-      { flow: "ORDER", sequence: 1, label: "Confirmed" },
-      { flow: "SITE_VISIT", sequence: 4, label: "Confirmed" },
-    ],
+    trackingSteps: [],
   },
   {
     code: "ASSIGNED",
@@ -88,11 +84,14 @@ const DEFAULT_ORDER_STATUSES = [
     allowedTransitions: ["IN_PROGRESS", "COMPLETED", "CANCELLED"],
     isInitial: false,
     isTerminal: false,
-    displayOrder: 6,
+    workflowGroup: "IN_PROGRESS",
+    tone: "assigned",
+    workflowAction: "ASSIGN_TECHNICIAN",
+    displayOrder: 5,
     icon: "technician",
     trackingSteps: [
       { flow: "ORDER", sequence: 2, label: "Technician Assigned", shortLabel: "Technician" },
-      { flow: "SITE_VISIT", sequence: 5, label: "Technician Assigned", shortLabel: "Technician" },
+      { flow: "SITE_VISIT", sequence: 4, label: "Technician Assigned", shortLabel: "Technician" },
     ],
   },
   {
@@ -102,11 +101,14 @@ const DEFAULT_ORDER_STATUSES = [
     allowedTransitions: ["COMPLETED", "CANCELLED"],
     isInitial: false,
     isTerminal: false,
-    displayOrder: 7,
+    workflowGroup: "IN_PROGRESS",
+    tone: "inProgress",
+    workflowAction: "START_VISIT",
+    displayOrder: 6,
     icon: "progress",
     trackingSteps: [
       { flow: "ORDER", sequence: 3, label: "In Progress" },
-      { flow: "SITE_VISIT", sequence: 6, label: "In Progress" },
+      { flow: "SITE_VISIT", sequence: 5, label: "In Progress" },
     ],
   },
   {
@@ -116,11 +118,14 @@ const DEFAULT_ORDER_STATUSES = [
     allowedTransitions: [],
     isInitial: false,
     isTerminal: true,
-    displayOrder: 8,
+    workflowGroup: "COMPLETED",
+    tone: "completed",
+    workflowAction: "COMPLETE_VISIT",
+    displayOrder: 7,
     icon: "completed",
     trackingSteps: [
-      { flow: "ORDER", sequence: 5, label: "Completed" },
-      { flow: "SITE_VISIT", sequence: 7, label: "Completed" },
+      { flow: "ORDER", sequence: 4, label: "Completed" },
+      { flow: "SITE_VISIT", sequence: 6, label: "Completed" },
     ],
   },
   {
@@ -130,12 +135,15 @@ const DEFAULT_ORDER_STATUSES = [
     allowedTransitions: [],
     isInitial: false,
     isTerminal: true,
+    workflowGroup: "CANCELLED",
+    tone: "cancelled",
+    workflowAction: "CANCEL",
     isCancellation: true,
-    displayOrder: 9,
+    displayOrder: 8,
     icon: "cancelled",
     trackingSteps: [
-      { flow: "ORDER", sequence: 6, label: "Cancelled" },
-      { flow: "SITE_VISIT", sequence: 8, label: "Cancelled" },
+      { flow: "ORDER", sequence: 5, label: "Cancelled" },
+      { flow: "SITE_VISIT", sequence: 7, label: "Cancelled" },
     ],
   },
 ];
@@ -152,7 +160,7 @@ const ensureDefaultOrderStatuses = async () => {
     { ordered: false },
   );
 
-  for (const field of ["stageIndex", "allowedTransitions", "isInitial", "isTerminal", "displayOrder"]) {
+  for (const field of ["stageIndex", "allowedTransitions", "isInitial", "isTerminal", "workflowGroup", "tone", "workflowAction", "displayOrder"]) {
     await OrderStatus.bulkWrite(
       DEFAULT_ORDER_STATUSES.map((status) => ({
         updateOne: {
@@ -178,22 +186,43 @@ const ensureDefaultOrderStatuses = async () => {
     { ordered: false },
   );
   await OrderStatus.updateOne(
-    { code: "PAYMENT_PENDING", trackingSteps: { $not: { $elemMatch: { flow: "ORDER" } } } },
+    { code: "PAYMENT_PENDING" },
     {
-      $push: {
-        trackingSteps: { flow: "ORDER", sequence: 4, label: "Payment Pending", shortLabel: "Payment" },
-      },
+      $set: { isActive: true, allowedTransitions: [] },
+      $pull: { trackingSteps: { flow: { $in: ["ORDER", "SITE_VISIT"] } } },
     },
   );
   await OrderStatus.updateOne(
-    { code: "COMPLETED", trackingSteps: { $elemMatch: { flow: "ORDER", sequence: 4 } } },
-    { $set: { "trackingSteps.$[step].sequence": 5 } },
-    { arrayFilters: [{ "step.flow": "ORDER", "step.sequence": 4 }] },
+    { code: "CONFIRMED" },
+    { $set: { isActive: false, allowedTransitions: [], trackingSteps: [] } },
+  );
+  await OrderStatus.updateMany(
+    { code: { $ne: "CONFIRMED" } },
+    { $pull: { allowedTransitions: "CONFIRMED", trackingSteps: { label: "Confirmed" } } },
   );
   await OrderStatus.updateOne(
-    { code: "CANCELLED", trackingSteps: { $elemMatch: { flow: "ORDER", sequence: 5 } } },
-    { $set: { "trackingSteps.$[step].sequence": 6 } },
-    { arrayFilters: [{ "step.flow": "ORDER", "step.sequence": 5 }] },
+    { code: "QUOTED" },
+    { $pull: { allowedTransitions: "PAYMENT_PENDING" } },
+  );
+  const workflowSequences = [
+    { code: "ASSIGNED", flow: "ORDER", sequence: 1 },
+    { code: "IN_PROGRESS", flow: "ORDER", sequence: 2 },
+    { code: "COMPLETED", flow: "ORDER", sequence: 3 },
+    { code: "CANCELLED", flow: "ORDER", sequence: 4 },
+    { code: "ASSIGNED", flow: "SITE_VISIT", sequence: 3 },
+    { code: "IN_PROGRESS", flow: "SITE_VISIT", sequence: 4 },
+    { code: "COMPLETED", flow: "SITE_VISIT", sequence: 5 },
+    { code: "CANCELLED", flow: "SITE_VISIT", sequence: 6 },
+  ];
+  await OrderStatus.bulkWrite(
+    workflowSequences.map(({ code, flow, sequence }) => ({
+      updateOne: {
+        filter: { code, trackingSteps: { $elemMatch: { flow } } },
+        update: { $set: { "trackingSteps.$[step].sequence": sequence } },
+        arrayFilters: [{ "step.flow": flow }],
+      },
+    })),
+    { ordered: false },
   );
   await OrderStatus.bulkWrite(
     DEFAULT_ORDER_STATUSES.map((status) => ({
@@ -208,6 +237,41 @@ const ensureDefaultOrderStatuses = async () => {
     { code: "CANCELLED", isCancellation: { $ne: true } },
     { $set: { isCancellation: true } },
   );
+
+  // Migrate legacy records once they are encountered so the removed status
+  // cannot leave an order without a valid workflow definition.
+  const legacyOrders = await Order.find({
+    $or: [
+      { status: "CONFIRMED" },
+      { siteVisitStatus: "CONFIRMED" },
+      { "fulfillmentGroups.status": "CONFIRMED" },
+    ],
+  });
+  for (const order of legacyOrders) {
+    const hasTechnician = Boolean(
+      order.technicianId ||
+      (order.fulfillmentGroups || []).some((group) => group.technicianId),
+    );
+    const isSiteVisit = Boolean(
+      order.siteVisitStatus ||
+      (order.fulfillmentGroups || []).some((group) => group.type === "SITE_VISIT"),
+    );
+    const approvedQuote = Boolean(getApprovedSiteVisitQuote(order));
+    const fallbackStatus = isSiteVisit
+      ? hasTechnician ? "ASSIGNED" : approvedQuote ? "QUOTED" : "SITE_VISIT_PENDING"
+      : hasTechnician ? "ASSIGNED" : "PENDING";
+    if (order.status === "CONFIRMED") order.status = fallbackStatus;
+    if (order.siteVisitStatus === "CONFIRMED") order.siteVisitStatus = fallbackStatus;
+    if (Array.isArray(order.fulfillmentGroups)) {
+      order.fulfillmentGroups.forEach((group) => {
+        if (group.status === "CONFIRMED") {
+          group.status = group.technicianId ? "ASSIGNED" : (group.type === "SITE_VISIT" ? (approvedQuote ? "QUOTED" : "SITE_VISIT_PENDING") : "PENDING");
+        }
+      });
+    }
+    order.workflowVersion = Number(order.workflowVersion || 0) + 1;
+    await order.save({ validateBeforeSave: false });
+  }
 };
 
 const getOrderStatuses = async (req, res) => {

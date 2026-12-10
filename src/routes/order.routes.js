@@ -10,15 +10,18 @@ const {
   assignTechnician,
   updateFulfillmentGroup,
   deleteOrder,
+  getOrderSummary,
 } = require("../controllers/order.controller.js");
+const { getOrderWorkflow } = require("../controllers/orderWorkflow.controller.js");
 
 const router = express.Router();
 router.post("/checkout", auth, createOrderCheckout);
 router.post("/", auth, createOrder);
 router.get("/", auth, getOrders);
+router.get("/summary", auth, getOrderSummary);
 router.get("/:id", auth, getOrderById);
-// Temporary: allow fulfillment status and technician updates without authentication.
-router.put("/:id/fulfillment-groups/:groupKey", updateFulfillmentGroup);
+router.get("/:id/workflow", auth, getOrderWorkflow);
+router.put("/:id/fulfillment-groups/:groupKey", auth, updateFulfillmentGroup);
 router.put("/:id/site-visit-quote", auth, updateSiteVisitQuote);
 router.put("/:id/assign-technician", auth, assignTechnician);
 router.put("/:id", auth, updateOrder);

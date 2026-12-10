@@ -13,46 +13,47 @@ const getOrderPaidAmount = (order, payments = []) => Math.max(
   payments.reduce((total, payment) => total + Number(payment.amount || 0), 0),
 );
 
+const getSequentialWorkflowError = (currentStatus, targetStatus, flow) => {
+  const targetCode = typeof targetStatus === "string" ? targetStatus : targetStatus?.code;
+  if (targetCode === "CANCELLED") return null;
+  if (currentStatus?.code === "DRAFT") {
+    const firstStatuses = flow === "SITE_VISIT" ? ["PENDING", "SITE_VISIT_PENDING"] : ["PENDING"];
+    return firstStatuses.includes(targetCode)
+      ? null
+      : "Move the draft into the order workflow before advancing its status.";
+  }
+  const currentSequence = currentStatus?.trackingSteps?.find((step) => step.flow === flow)?.sequence;
+  const targetSequence = targetStatus?.trackingSteps?.find((step) => step.flow === flow)?.sequence;
+  if (!Number.isInteger(currentSequence) || !Number.isInteger(targetSequence)) {
+    return `The ${flow.toLowerCase().replace("_", " ")} workflow is missing a configured status step.`;
+  }
+  if (targetSequence !== currentSequence + 1) {
+    if (targetCode === "ASSIGNED") {
+      return flow === "SITE_VISIT"
+        ? "Complete the approved quote before assigning a technician."
+        : "Place the order before assigning a technician.";
+    }
+    if (["IN_PROGRESS", "COMPLETED"].includes(targetCode)) {
+      return "Assign a technician and complete the preceding fulfillment steps before advancing.";
+    }
+    return "Complete the current workflow step before moving to the next step.";
+  }
+  return null;
+};
+
 const hasOutstandingOrderPayment = (order, payments = []) => {
-  const totalAmount = Number(order?.totalAmount || 0);
-  return totalAmount > 0 && getOrderPaidAmount(order, payments) + 0.01 < totalAmount;
-};
-
-const getOrderStatusAfterPaymentGuard = (order, status, payments = []) => {
-  const nextStatus = String(status || "").trim().toUpperCase();
-  if (
-    nextStatus === "COMPLETED" &&
-    !isSiteVisitOrder(order) &&
-    hasOutstandingOrderPayment(order, payments)
-  ) {
-    return "PAYMENT_PENDING";
-  }
-  return nextStatus;
-};
-
-const getOrderStatusAfterPayment = (order, isPaid) => {
-  if (
-    !isPaid ||
-    isSiteVisitOrder(order) ||
-    String(order?.status || "").toUpperCase() !== "PAYMENT_PENDING"
-  ) {
-    return null;
-  }
-
-  const activeGroups = (order?.fulfillmentGroups || []).filter(
-    (group) => String(group.status || "").toUpperCase() !== "CANCELLED",
+  const payableTotal = Math.max(
+    0,
+    Number(order?.totalAmount || 0) -
+    Number(order?.discountAmount || 0) +
+    Number(order?.roundOffAmount || 0),
   );
-  const fulfillmentIsComplete = Boolean(order?.deliveredAt) || (
-    activeGroups.length > 0 &&
-    activeGroups.every((group) => String(group.status || "").toUpperCase() === "COMPLETED")
-  );
-  return fulfillmentIsComplete ? "COMPLETED" : null;
+  return payableTotal > 0 && getOrderPaidAmount(order, payments) < payableTotal;
 };
 
 module.exports = {
   getOrderPaidAmount,
-  getOrderStatusAfterPayment,
-  getOrderStatusAfterPaymentGuard,
+  getSequentialWorkflowError,
   hasOutstandingOrderPayment,
   isSiteVisitOrder,
 };

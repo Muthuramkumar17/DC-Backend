@@ -1,27 +1,13 @@
-const getSiteVisitStatusForPaymentState = ({ status, paidAmount, totalAmount, hasQuote }) => {
-  const currentStatus = String(status || "").toUpperCase();
-  const paid = Number(paidAmount || 0);
-  const total = Number(totalAmount || 0);
-  const isOperationalOrTerminal =
-    ["CONFIRMED", "ASSIGNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"].includes(currentStatus);
-
-  if (isOperationalOrTerminal) return currentStatus;
-  if (
-    paid + 0.01 >= total &&
-    ["SITE_VISIT_PENDING", "QUOTED", "PAYMENT_PENDING"].includes(currentStatus)
-  ) {
-    return "CONFIRMED";
-  }
-  if (paid + 0.01 < total && paid > 0 && hasQuote) return "PAYMENT_PENDING";
-  return currentStatus;
-};
+const money = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 
 const getSiteVisitPaymentStatus = ({ paidAmount, totalAmount, currentStatus }) => {
-  const paid = Number(paidAmount || 0);
-  const total = Number(totalAmount || 0);
-  if (paid + 0.01 >= total) return "PAID";
+  const paid = money(paidAmount);
+  const total = money(totalAmount);
+  const current = String(currentStatus || "").toUpperCase();
+  if (total <= 0) return current && current !== "PENDING" ? current : "UNPAID";
+  if (paid >= total) return "PAID";
   if (paid > 0) return "PENDING";
-  return currentStatus || "PENDING";
+  return current && current !== "PENDING" ? current : "UNPAID";
 };
 
-module.exports = { getSiteVisitStatusForPaymentState, getSiteVisitPaymentStatus };
+module.exports = { getSiteVisitPaymentStatus };
