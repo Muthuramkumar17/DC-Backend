@@ -1,4 +1,5 @@
 const express = require("express");
+const auth = require("../middleware/auth.js");
 
 const {
   createRole,
@@ -10,14 +11,14 @@ const {
 
 const router = express.Router();
 
-router.post("/", createRole);
+router.post("/", auth, createRole);
 
-router.get("/", getRoles);
+router.get("/", auth, getRoles);
 
-router.get("/:id", getRoleById);
+router.get("/:id", auth, getRoleById);
 
-router.put("/:id", updateRole);
+router.put("/:id", auth, updateRole);
 
-router.delete("/:id", deleteRole);
+router.delete("/:id", auth, deleteRole);
 
 module.exports = router;

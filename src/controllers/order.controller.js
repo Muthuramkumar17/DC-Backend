@@ -9,9 +9,9 @@ const ProductPricing = require("../models/ProductPricing.js");
 const Tax = require("../models/Tax.js");
 const TimeSlot = require("../models/TimeSlot.js");
 const Technician = require("../models/Technician.js");
-const User = require("../models/User.js");
 const OrderStatus = require("../models/OrderStatus.js");
 const Payment = require("../models/Payment.js");
+const { hasPermission } = require("../middleware/checkRole.js");
 const { ensureDefaultOrderStatuses } = require("./orderStatus.controller.js");
 const generateCounter = require("../utils/generateCounter.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
@@ -165,6 +165,164 @@ const resolveRefundStatus = (order) => {
   return String(order?.status || "").toUpperCase() === "CANCELLED" && paidAmount > 0
     ? "PENDING"
     : null;
+};
+
+const getOrderScopeFilter = (req) => {
+  if (!req.isTechnician) return {};
+  if (!req.technicianId) return { _id: null };
+  return {
+    $or: [
+      { technicianId: req.technicianId },
+      { "fulfillmentGroups.technicianId": req.technicianId },
+    ],
+  };
+};
+
+const isAssignedToTechnician = (order, technicianId) => {
+  const id = String(technicianId || "");
+  return Boolean(
+    id &&
+      (String(order?.technicianId?._id || order?.technicianId || "") === id ||
+        order?.fulfillmentGroups?.some(
+          (group) => String(group.technicianId?._id || group.technicianId || "") === id,
+        )),
+  );
+};
+
+const scopeOrderToTechnician = (order, technicianId) => {
+  const allGroups = order.fulfillmentGroups || [];
+  const fulfillmentGroups = allGroups.filter(
+    (group) => String(group.technicianId?._id || group.technicianId || "") === String(technicianId),
+  );
+  const groupKeys = new Set(fulfillmentGroups.map((group) => String(group.key || group.type)));
+  const items = (order.items || []).filter(
+    (item) =>
+      groupKeys.has(String(item.scheduleGroupKey || "")) ||
+      (allGroups.length <= 1 && !item.scheduleGroupKey),
+  );
+  const scopedOrder = {
+    ...order,
+    fulfillmentGroups,
+    items,
+    statusHistory: [],
+    technicianId: fulfillmentGroups.length ? technicianId : order.technicianId,
+  };
+  const isLegacySiteVisit = allGroups.length === 0 && order.requiresSiteVisit;
+  if (!isLegacySiteVisit && !fulfillmentGroups.some((group) => group.type === "SITE_VISIT")) {
+    delete scopedOrder.siteVisitDate;
+    delete scopedOrder.siteVisitTimeSlotId;
+    delete scopedOrder.siteVisitStartTime;
+    delete scopedOrder.siteVisitEndTime;
+    delete scopedOrder.siteVisitStatus;
+    delete scopedOrder.siteVisitReport;
+  }
+  if (!isLegacySiteVisit && !fulfillmentGroups.some((group) => group.type === "DELIVERY")) {
+    delete scopedOrder.preferredDeliveryDate;
+    delete scopedOrder.preferredTimeSlotId;
+    delete scopedOrder.preferredStartTime;
+    delete scopedOrder.preferredEndTime;
+    delete scopedOrder.installationDate;
+    delete scopedOrder.installationTimeSlotId;
+    delete scopedOrder.installationStartTime;
+    delete scopedOrder.installationEndTime;
+  }
+  return scopedOrder;
+};
+
+const redactOrderForPermissions = (order, req) => {
+  const result = { ...order };
+  const canReadPayments = hasPermission(req.role, "PAYMENTS", "canView");
+  const canReadCustomers = hasPermission(req.role, "CUSTOMERS", "canView");
+  const canReadAddresses = hasPermission(req.role, "CUSTOMER_ADDRESSES", "canView");
+  const canReadProducts = hasPermission(req.role, "PRODUCTS", "canView");
+  const canReadTechnicians = hasPermission(req.role, "TECHNICIANS", "canView");
+  const canReadQuotes = hasPermission(req.role, "QUOTATIONS", "canView");
+
+  if (!canReadCustomers && !req.isTechnician) delete result.customerId;
+  if (
+    req.isTechnician &&
+    result.customerId &&
+    typeof result.customerId === "object"
+  ) {
+    result.customerId = {
+      _id: result.customerId._id,
+      fullName: result.customerId.fullName,
+      mobile: result.customerId.mobile,
+    };
+  }
+  if (!canReadAddresses && !req.isTechnician) delete result.addressId;
+  if (!canReadTechnicians && !req.isTechnician) {
+    delete result.technicianId;
+    result.fulfillmentGroups = (result.fulfillmentGroups || []).map((group) => {
+      const safeGroup = { ...group };
+      delete safeGroup.technicianId;
+      return safeGroup;
+    });
+  }
+  if (!canReadProducts && !req.isTechnician) {
+    result.items = (result.items || []).map((item) => {
+      const safeItem = { ...item };
+      delete safeItem.productId;
+      delete safeItem.variantId;
+      return safeItem;
+    });
+  }
+  if (!canReadQuotes && result.siteVisitReport) {
+    const { quotedAmount, ...safeReport } = result.siteVisitReport;
+    result.siteVisitReport = safeReport;
+  }
+  if (!canReadPayments) {
+    [
+      "subtotal",
+      "taxAmount",
+      "totalAmount",
+      "discountAmount",
+      "roundOffAmount",
+      "paymentMethod",
+      "paymentStatus",
+      "refundStatus",
+      "amountReceived",
+      "paidAmount",
+      "balanceAmount",
+      "transactionRef",
+      "payments",
+    ].forEach((field) => delete result[field]);
+    result.items = (result.items || []).map((item) => {
+      const safeItem = { ...item };
+      delete safeItem.unitPrice;
+      delete safeItem.taxAmount;
+      delete safeItem.totalAmount;
+      return safeItem;
+    });
+    if (result.workflow) {
+      result.workflow = redactWorkflowFinancials(result.workflow, canReadQuotes);
+    }
+    result.fulfillmentGroups = (result.fulfillmentGroups || []).map((group) => {
+      if (!group.workflow) return group;
+      return { ...group, workflow: redactWorkflowFinancials(group.workflow, canReadQuotes) };
+    });
+  }
+  if (!canReadQuotes) {
+    result.workflow = redactWorkflowQuoteAmount(result.workflow);
+    result.fulfillmentGroups = (result.fulfillmentGroups || []).map((group) => ({
+      ...group,
+      workflow: redactWorkflowQuoteAmount(group.workflow),
+    }));
+  }
+  return result;
+};
+
+const redactWorkflowFinancials = (workflow, canReadQuotes) => {
+  const safeWorkflow = { ...workflow };
+  delete safeWorkflow.payment;
+  return redactWorkflowQuoteAmount(safeWorkflow, canReadQuotes);
+};
+
+const redactWorkflowQuoteAmount = (workflow, canReadQuotes = false) => {
+  if (!workflow?.siteVisitQuote || canReadQuotes) return workflow;
+  const safeWorkflow = { ...workflow, siteVisitQuote: { ...workflow.siteVisitQuote } };
+  delete safeWorkflow.siteVisitQuote.amount;
+  return safeWorkflow;
 };
 
 const getOrdersForScheduleDate = async (date, session, excludedOrderId) => {
@@ -545,7 +703,17 @@ const createOrderCheckout = async (req, res) => {
       }
     });
 
-    return successResponse(res, { checkoutGroupId, orders: createdOrders }, "Orders created successfully", 201);
+    return successResponse(
+      res,
+      {
+        checkoutGroupId,
+        orders: createdOrders.map((order) =>
+          redactOrderForPermissions(order.toObject(), req),
+        ),
+      },
+      "Orders created successfully",
+      201,
+    );
   } catch (error) {
     const statusCode = error.statusCode || (["ValidationError", "CastError"].includes(error.name) ? 400 : 500);
     return errorResponse(res, error.message || "Unable to complete checkout.", statusCode);
@@ -562,62 +730,137 @@ const createOrder = async (req, res) => {
       orderNumber: generatedCode,
       createdBy: req.user?.userId || null,
     });
-    return successResponse(res, item, "Order created successfully", 201);
+    return successResponse(res, redactOrderForPermissions(item.toObject(), req), "Order created successfully", 201);
   } catch (error) { return errorResponse(res, error.message); }
 };
 
 const getOrders = async (req, res) => {
   try {
+    if (req.query.view === "list" || req.query.view === "calendar") {
+      return getOrderReadModel(req, res, req.query.view);
+    }
     await ensureDefaultOrderStatuses();
     const definitions = await OrderStatus.find({ isActive: { $ne: false } })
       .sort({ displayOrder: 1, code: 1 })
       .lean();
-    const actor = await User.findById(req.user?.userId)
-      .populate("roleId", "canCreate canUpdate")
-      .lean();
-    const canWrite = Boolean(actor?.roleId?.canCreate || actor?.roleId?.canUpdate);
     const requestedLimit = Number(req.query.limit);
     const customerId = String(req.query.customerId || "").trim();
     if (customerId && !mongoose.isValidObjectId(customerId)) {
       return errorResponse(res, "Invalid customer filter.", 400);
     }
-    let orderQuery = Order.find(customerId ? { customerId } : {})
+    const filter = getOrderScopeFilter(req);
+    if (customerId) filter.customerId = customerId;
+    let orderQuery = Order.find(filter)
       .populate("customerId", "fullName mobile")
+      .populate("items.productId", "productName productCode")
       .sort({ createdAt: -1 });
+    if (req.isTechnician) orderQuery = orderQuery.populate("addressId");
+    else if (hasPermission(req.role, "CUSTOMER_ADDRESSES", "canView")) {
+      orderQuery = orderQuery.populate("addressId");
+    }
     if (Number.isSafeInteger(requestedLimit) && requestedLimit > 0) {
       orderQuery = orderQuery.limit(Math.min(requestedLimit, 1000));
     }
     const items = await orderQuery.lean();
     const orderIds = items.map((item) => item._id);
-    const payments = await Payment.find({ orderId: { $in: orderIds } }).lean();
+    const canReadPayments = hasPermission(req.role, "PAYMENTS", "canView");
+    const payments = canReadPayments
+      ? await Payment.find({ orderId: { $in: orderIds } }).lean()
+      : [];
     const paymentsByOrder = new Map();
     for (const payment of payments) {
       const key = String(payment.orderId);
       if (!paymentsByOrder.has(key)) paymentsByOrder.set(key, []);
       paymentsByOrder.get(key).push(payment);
     }
-    const reconciledItems = await Promise.all(
-      items.map((item) => reconcileOrderPaymentState(item, paymentsByOrder.get(String(item._id)) || [])),
-    );
-    const workflowItems = await Promise.all(reconciledItems.map(async (item) => {
-      const workflow = await getWorkflowSnapshot(item, {
-        payments: paymentsByOrder.get(String(item._id)) || [],
-        canWrite,
+    const workflowItems = await Promise.all(items.map(async (item) => {
+      const scopedItem = req.isTechnician
+        ? scopeOrderToTechnician(item, req.technicianId)
+        : item;
+      const orderPayments = paymentsByOrder.get(String(item._id)) || [];
+      const reconciled = await reconcileOrderPaymentState(scopedItem, orderPayments);
+      const primaryGroup = req.isTechnician ? scopedItem.fulfillmentGroups[0] : null;
+      const workflow = await getWorkflowSnapshot(reconciled, {
+        payments: orderPayments,
+        permissions: req.role?.permissions,
         definitions,
+        ...(primaryGroup
+          ? {
+              flow: primaryGroup.type === "SITE_VISIT" ? "SITE_VISIT" : "ORDER",
+              group: primaryGroup,
+            }
+          : {}),
       });
-      const fulfillmentGroups = (item.fulfillmentGroups || []).map((group) => ({
+      const fulfillmentGroups = (scopedItem.fulfillmentGroups || []).map((group) => ({
         ...group,
         workflow: workflow.fulfillmentGroups.find((entry) => entry.key === group.key && entry.type === group.type)?.workflow || null,
       }));
-      return {
-        ...item,
+      const orderWorkflow = primaryGroup
+        ? fulfillmentGroups.find((group) => group.key === primaryGroup.key)?.workflow || workflow
+        : workflow;
+      const result = {
+        ...reconciled,
         fulfillmentGroups,
-        refundStatus: resolveRefundStatus(item),
-        workflow,
+        refundStatus: resolveRefundStatus(reconciled),
+        workflow: orderWorkflow,
       };
+      return redactOrderForPermissions(result, req);
     }));
     return successResponse(res, workflowItems, "Orders fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
+};
+
+// Read-only projections for list/calendar screens. Full order reads below are
+// intentionally preserved for tracking, payments, assignment, and site visits.
+const getOrderReadModel = async (req, res, view) => {
+  try {
+    await ensureDefaultOrderStatuses();
+    const definitions = await OrderStatus.find({ isActive: { $ne: false } })
+      .sort({ displayOrder: 1, code: 1 })
+      .lean();
+    const requestedLimit = Number(req.query.limit);
+    const filter = getOrderScopeFilter(req);
+    const customerId = String(req.query.customerId || "").trim();
+    if (customerId) {
+      if (!mongoose.isValidObjectId(customerId)) return errorResponse(res, "Invalid customer filter.", 400);
+      filter.customerId = customerId;
+    }
+
+    if (view === "calendar") {
+      const from = req.query.from ? new Date(req.query.from) : null;
+      const to = req.query.to ? new Date(req.query.to) : null;
+      if (from && !Number.isNaN(from.getTime()) && to && !Number.isNaN(to.getTime())) {
+        filter.$or = [
+          { siteVisitDate: { $gte: from, $lt: to } },
+          { installationDate: { $gte: from, $lt: to } },
+          { preferredDeliveryDate: { $gte: from, $lt: to } },
+          { "fulfillmentGroups.date": { $gte: from, $lt: to } },
+        ];
+      }
+    }
+
+    let orderQuery = Order.find(filter)
+      .select("orderNumber customerId addressId items status paymentStatus totalAmount subtotal taxAmount discountAmount amountReceived paidAmount balanceAmount createdAt preferredDeliveryDate preferredTimeSlotId preferredStartTime preferredEndTime siteVisitDate siteVisitTimeSlotId siteVisitStartTime siteVisitEndTime siteVisitStatus installationDate installationTimeSlotId installationStartTime installationEndTime requiresSiteVisit technicianId fulfillmentGroups workflowVersion")
+      .populate("customerId", "fullName mobile email")
+      .populate("items.productId", "productName productCode hsnSac")
+      .populate({ path: "items.variantId", populate: [{ path: "variantCombination.attributeId", select: "attributeName" }, { path: "variantCombination.valueId", select: "value" }] })
+      .populate("preferredTimeSlotId")
+      .populate("siteVisitTimeSlotId")
+      .populate("installationTimeSlotId")
+      .sort({ createdAt: -1 });
+    if (view === "calendar" && hasPermission(req.role, "CUSTOMER_ADDRESSES", "canView")) orderQuery = orderQuery.populate("addressId");
+    if (Number.isSafeInteger(requestedLimit) && requestedLimit > 0) orderQuery = orderQuery.limit(Math.min(requestedLimit, 500));
+
+    const items = await orderQuery.lean();
+    const rows = await Promise.all(items.map(async (item) => {
+      const scopedItem = req.isTechnician ? scopeOrderToTechnician(item, req.technicianId) : item;
+      const workflow = await getWorkflowSnapshot(scopedItem, { definitions, permissions: req.role?.permissions });
+      return redactOrderForPermissions({ ...scopedItem, workflow, fulfillmentGroups: (scopedItem.fulfillmentGroups || []).map((group) => ({ ...group, workflow: workflow.fulfillmentGroups.find((entry) => entry.key === group.key && entry.type === group.type)?.workflow || null })) }, req);
+    }));
+    return successResponse(res, rows, `${view === "calendar" ? "Calendar" : "Order list"} fetched successfully`);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
 };
 
 const getOrderById = async (req, res) => {
@@ -627,30 +870,54 @@ const getOrderById = async (req, res) => {
       .populate("addressId")
       .populate("technicianId", "name")
       .populate("fulfillmentGroups.technicianId", "name")
-      .populate("items.productId", "productName productCode imageUrl requiresSiteVisit")
+      .populate("items.productId", "productName productCode hsnSac imageUrl requiresSiteVisit")
       .populate("items.variantId", "skillIds")
       .lean();
     if (!item) return errorResponse(res, "Order not found", 404);
-    const payments = await Payment.find({ orderId: item._id }).sort({ installmentNumber: 1, createdAt: 1 }).lean();
-    const reconciled = await reconcileOrderPaymentState(item, payments);
-    const actor = await User.findById(req.user?.userId).populate("roleId", "canCreate canUpdate").lean();
-    const workflow = await getWorkflowSnapshot(reconciled, { payments, canWrite: Boolean(actor?.roleId?.canCreate || actor?.roleId?.canUpdate) });
+    if (req.isTechnician && !isAssignedToTechnician(item, req.technicianId)) {
+      return errorResponse(res, "Order not found", 404);
+    }
+    const scopedItem = req.isTechnician
+      ? scopeOrderToTechnician(item, req.technicianId)
+      : item;
+    const canReadPayments = hasPermission(req.role, "PAYMENTS", "canView");
+    const payments = canReadPayments
+      ? await Payment.find({ orderId: item._id }).sort({ installmentNumber: 1, createdAt: 1 }).lean()
+      : [];
+    const reconciled = await reconcileOrderPaymentState(scopedItem, payments);
+    const primaryGroup = req.isTechnician ? scopedItem.fulfillmentGroups[0] : null;
+    const workflow = await getWorkflowSnapshot(reconciled, {
+      payments,
+      permissions: req.role?.permissions,
+      ...(primaryGroup
+        ? {
+            flow: primaryGroup.type === "SITE_VISIT" ? "SITE_VISIT" : "ORDER",
+            group: primaryGroup,
+          }
+        : {}),
+    });
     const fulfillmentGroups = (reconciled.fulfillmentGroups || []).map((group) => ({
       ...group,
       workflow: workflow.fulfillmentGroups.find((entry) => entry.key === group.key && entry.type === group.type)?.workflow || null,
     }));
-    return successResponse(
-      res,
-      { ...reconciled, fulfillmentGroups, refundStatus: resolveRefundStatus(reconciled), payments, workflow },
-      "Order fetched successfully",
+    const primaryWorkflow = primaryGroup
+      ? fulfillmentGroups.find((group) => group.key === primaryGroup.key)?.workflow || workflow
+      : workflow;
+    const result = redactOrderForPermissions(
+      { ...reconciled, fulfillmentGroups, refundStatus: resolveRefundStatus(reconciled), payments, workflow: primaryWorkflow },
+      req,
     );
+    return successResponse(res, result, "Order fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };
 
 const getOrderSummary = async (req, res) => {
   try {
-    const orders = await Order.find({ isActive: { $ne: false } })
-      .select("orderNumber customerId status installationDate preferredDeliveryDate siteVisitDate fulfillmentGroups createdAt")
+    const orders = await Order.find({
+      ...getOrderScopeFilter(req),
+      isActive: { $ne: false },
+    })
+      .select("orderNumber customerId addressId status technicianId requiresSiteVisit siteVisitStatus siteVisitDate siteVisitTimeSlotId siteVisitStartTime siteVisitEndTime installationDate installationTimeSlotId installationStartTime installationEndTime preferredDeliveryDate preferredTimeSlotId preferredStartTime preferredEndTime fulfillmentGroups items createdAt")
       .populate("customerId", "fullName mobile")
       .lean();
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -661,7 +928,12 @@ const getOrderSummary = async (req, res) => {
         pendingOrders: orders.filter((order) => !["COMPLETED", "CANCELLED"].includes(String(order.status || "").toUpperCase())).length,
         completedOrders: orders.filter((order) => String(order.status || "").toUpperCase() === "COMPLETED").length,
       },
-      todayOrders,
+      todayOrders: todayOrders.map((order) => {
+        const scopedOrder = req.isTechnician
+          ? scopeOrderToTechnician(order, req.technicianId)
+          : order;
+        return redactOrderForPermissions(scopedOrder, req);
+      }),
     }, "Order summary fetched successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -675,6 +947,60 @@ const updateOrder = async (req, res) => {
     const expectedVersion = req.body?.expectedVersion ?? req.headers["if-match"];
     if (expectedVersion !== undefined && Number(expectedVersion) !== Number(existing.workflowVersion || 0)) {
       return errorResponse(res, "The order changed in another session. Refresh and try again.", 409);
+    }
+    if (req.body?.refundStatus !== undefined) {
+      const requestFields = Object.keys(req.body || {}).filter(
+        (field) => field !== "expectedVersion",
+      );
+      const requestedRefundStatus = String(req.body.refundStatus || "")
+        .trim()
+        .toUpperCase();
+      if (requestFields.length !== 1 || requestFields[0] !== "refundStatus") {
+        return errorResponse(res, "Refund status must be updated separately.", 400);
+      }
+      if (!["PENDING", "PROCESSED"].includes(requestedRefundStatus)) {
+        return errorResponse(res, "Invalid refund status.", 400);
+      }
+      if (String(existing.status || "").toUpperCase() !== "CANCELLED") {
+        return errorResponse(res, "Refunds can only be processed for cancelled orders.", 400);
+      }
+      const payments = await Payment.find({ orderId: existing._id }).lean();
+      if (getOrderPaidAmount(existing, payments) <= 0) {
+        return errorResponse(res, "A refund requires a recorded payment.", 400);
+      }
+      const currentRefundStatus = resolveRefundStatus(existing);
+      if (requestedRefundStatus === currentRefundStatus) {
+        return successResponse(
+          res,
+          redactOrderForPermissions(existing.toObject(), req),
+          "Refund status is unchanged",
+        );
+      }
+      if (currentRefundStatus !== "PENDING" || requestedRefundStatus !== "PROCESSED") {
+        return errorResponse(res, "Only a pending refund can be processed.", 400);
+      }
+      const versionFilter = expectedVersion === undefined
+        ? { _id: req.params.id }
+        : Number(expectedVersion) === 0
+          ? { _id: req.params.id, $or: [{ workflowVersion: 0 }, { workflowVersion: { $exists: false } }] }
+          : { _id: req.params.id, workflowVersion: Number(expectedVersion) };
+      const item = await Order.findOneAndUpdate(
+        versionFilter,
+        {
+          $set: {
+            refundStatus: requestedRefundStatus,
+            updatedBy: req.user?.userId || null,
+          },
+          $inc: { workflowVersion: 1 },
+        },
+        { new: true, runValidators: true },
+      );
+      if (!item) return errorResponse(res, "The order changed in another session. Refresh and try again.", 409);
+      return successResponse(
+        res,
+        redactOrderForPermissions(item.toObject(), req),
+        "Refund status updated successfully",
+      );
     }
     if (["COMPLETED", "CANCELLED"].includes(String(existing.status || "").toUpperCase())) {
       return errorResponse(res, "A completed or cancelled order cannot be changed.", 400);
@@ -930,7 +1256,7 @@ const updateOrder = async (req, res) => {
         : { _id: req.params.id, workflowVersion: Number(expectedVersion) };
     const item = await Order.findOneAndUpdate(versionFilter, mongoUpdate, { new: true, runValidators: true });
     if (!item) return errorResponse(res, "The order changed in another session. Refresh and try again.", 409);
-    return successResponse(res, item, "Order updated successfully");
+    return successResponse(res, redactOrderForPermissions(item.toObject(), req), "Order updated successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };
 
@@ -977,7 +1303,7 @@ const updateSiteVisitQuote = async (req, res) => {
     order.workflowVersion = Number(order.workflowVersion || 0) + 1;
     const hasPersistedGroups = Array.isArray(order.fulfillmentGroups) && order.fulfillmentGroups.length > 0;
     await order.save({ validateBeforeSave: hasPersistedGroups });
-    return successResponse(res, order, "Site-visit quote saved successfully");
+    return successResponse(res, redactOrderForPermissions(order.toObject(), req), "Site-visit quote saved successfully");
   } catch (error) {
     return errorResponse(res, error.message, error.statusCode || 500);
   }
@@ -1037,6 +1363,12 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
       }
     }
     if (!group) return errorResponse(res, "Fulfillment group was not found.", 404);
+    if (
+      req.isTechnician &&
+      String(group.technicianId?._id || group.technicianId || "") !== String(req.technicianId || "")
+    ) {
+      return errorResponse(res, "Order not found", 404);
+    }
     const groupScheduleKeys = new Set(
       [group.key, group.type, groupKey, req.body.groupType].map(normalizeGroupKey).filter(Boolean),
     );
@@ -1197,7 +1529,14 @@ const updateFulfillmentGroup = async (req, res, existingOrder = null) => {
     // fields. Save their status/technician changes without revalidating the
     // entire legacy document.
     await order.save({ validateBeforeSave: hadPersistedFulfillmentGroups });
-    return successResponse(res, order, "Fulfillment group updated successfully");
+    const updatedOrder = req.isTechnician
+      ? scopeOrderToTechnician(order.toObject(), req.technicianId)
+      : order.toObject();
+    return successResponse(
+      res,
+      redactOrderForPermissions(updatedOrder, req),
+      "Fulfillment group updated successfully",
+    );
   } catch (error) {
     return errorResponse(res, error.message);
   }

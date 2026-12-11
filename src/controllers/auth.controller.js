@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 
 const User = require("../models/User.js");
+const Technician = require("../models/Technician.js");
 
 const {
   successResponse,
@@ -80,10 +81,21 @@ const login = async (req, res) => {
         401
       );
     }
+    if (
+      user.isActive === false ||
+      !user.roleId ||
+      user.roleId.isActive === false
+    ) {
+      return errorResponse(res, "Account is inactive or unavailable.", 401);
+    }
 
     user.lastLoginAt = new Date();
 
     await user.save();
+    const technician = await Technician.findOne({
+      userId: user._id,
+      isActive: { $ne: false },
+    }).select("_id").lean();
 
     const token = jwt.sign(
       {
@@ -95,12 +107,20 @@ const login = async (req, res) => {
         expiresIn: "7d",
       }
     );
+    const userData = user.toObject({ flattenMaps: true });
+    if (user.roleId?.toObject) {
+      userData.roleId = user.roleId.toObject({ flattenMaps: true });
+    }
+    delete userData.password;
 
     return successResponse(
       res,
       {
         token,
-        user,
+        user: {
+          ...userData,
+          technicianId: technician?._id || null,
+        },
       },
       "Login successful"
     );
@@ -120,10 +140,21 @@ const getProfile = async (
     const user = await User.findById(
       req.user.userId
     ).populate("roleId");
+    const technician = await Technician.findOne({
+      userId: req.user.userId,
+      isActive: { $ne: false },
+    }).select("_id").lean();
+    const userData = user.toObject({ flattenMaps: true });
+    if (user.roleId?.toObject) {
+    userData.roleId = user.roleId.toObject({ flattenMaps: true });
+    }
 
     return successResponse(
       res,
-      user,
+      {
+      ...userData,
+        technicianId: technician?._id || null,
+      },
       "Profile fetched successfully"
     );
   } catch (error) {

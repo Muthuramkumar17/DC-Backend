@@ -16,7 +16,10 @@ const createTechnician = async (req, res) => {
 
 const getTechnicians = async (req, res) => {
   try {
-    const items = await Technician.find().sort({ createdAt: -1 });
+    const filter = req.isTechnician
+      ? { userId: req.user?.userId, isActive: { $ne: false } }
+      : {};
+    const items = await Technician.find(filter).sort({ createdAt: -1 });
     return successResponse(res, items, "Technicians fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };
@@ -25,6 +28,12 @@ const getTechnicianById = async (req, res) => {
   try {
     const item = await Technician.findById(req.params.id);
     if (!item) return errorResponse(res, "Technician not found", 404);
+    if (
+      req.isTechnician &&
+      String(item.userId || "") !== String(req.user?.userId || "")
+    ) {
+      return errorResponse(res, "Technician not found", 404);
+    }
     return successResponse(res, item, "Technician fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }
 };

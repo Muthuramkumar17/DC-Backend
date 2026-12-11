@@ -13,6 +13,12 @@ const {
 const money = (value) =>
   Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 
+const hasModulePermission = (permissions, module, action) => {
+  const modulePermission =
+    permissions instanceof Map ? permissions.get(module) : permissions?.[module];
+  return modulePermission?.[action] === true;
+};
+
 const resolveWorkflowStatus = (order, flow, group) => {
   const resolvedGroup =
     group ||
@@ -202,7 +208,27 @@ const buildWorkflow = (order, definitions, options = {}) => {
   const transitionDefinitions = definitions.filter((definition) =>
     transitionCodes.includes(definition.code),
   );
-  const canWrite = options.canWrite !== false;
+  const legacyCanWrite = options.canWrite !== false;
+  const can = (module, action) =>
+    options.permissions
+      ? hasModulePermission(options.permissions, module, action)
+      : legacyCanWrite;
+  const canUpdateOrder = can("ORDERS", "canUpdate");
+  const canUpdateWorkflow = can(
+    flow === "SITE_VISIT" ? "SITE_VISITS" : "INSTALLATIONS",
+    "canUpdate",
+  );
+  const canManageTechnicianAllocation = can(
+    "TECHNICIAN_ALLOCATION",
+    "canUpdate",
+  );
+  const canViewTechnicians = can("TECHNICIANS", "canView");
+  const canCreatePayment = can("PAYMENTS", "canCreate");
+  const canUpdatePayment = can("PAYMENTS", "canUpdate");
+  const canUpdateRefund = can("REFUNDS", "canUpdate");
+  const canUpdateQuote = can("QUOTATIONS", "canUpdate");
+  const canUpdateSchedule = can("SCHEDULING", "canUpdate");
+  const canWrite = canUpdateOrder;
   const balanceDue = Math.max(0, payableTotal - paidAmount);
   const approvedQuote = getApprovedSiteVisitQuote(order);
   const quoteRequired = flow === "SITE_VISIT" && !approvedQuote;
@@ -225,7 +251,8 @@ const buildWorkflow = (order, definitions, options = {}) => {
     }));
   const hasTechnician = Boolean(group?.technicianId || order.technicianId);
   const canAssignTechnician =
-    canWrite &&
+    canManageTechnicianAllocation &&
+    canViewTechnicians &&
     !isTerminal &&
     (currentDefinition?.workflowAction === "ASSIGN_TECHNICIAN" ||
       transitionDefinitions.some(
@@ -238,7 +265,7 @@ const buildWorkflow = (order, definitions, options = {}) => {
       )) &&
     (flow !== "SITE_VISIT" || Boolean(approvedQuote));
   const canStartVisit =
-    canWrite &&
+    canUpdateWorkflow &&
     !isTerminal &&
     !quoteRequired &&
     transitionDefinitions.some(
@@ -249,7 +276,7 @@ const buildWorkflow = (order, definitions, options = {}) => {
         ),
     );
   const canCompleteVisit =
-    canWrite &&
+    canUpdateWorkflow &&
     !isTerminal &&
     !paymentPending &&
     !quoteRequired &&
@@ -261,20 +288,21 @@ const buildWorkflow = (order, definitions, options = {}) => {
         ),
     );
   const canScheduleSiteVisit =
-    canWrite &&
+    canUpdateSchedule &&
+    canUpdateOrder &&
     !isTerminal &&
     flow === "SITE_VISIT" &&
     Boolean(currentDefinition?.isInitial) &&
     !group?.date;
   const canInstall =
-    canWrite &&
+    canUpdateWorkflow &&
     !isTerminal &&
     flow === "SITE_VISIT" &&
     Boolean(approvedQuote) &&
     hasTechnician &&
     (canStartVisit || canCompleteVisit);
   const canRefund =
-    canWrite &&
+    canUpdateRefund &&
     isCancelled &&
     paidAmount > 0 &&
     String(order.refundStatus || "").toUpperCase() !== "PROCESSED";
@@ -288,7 +316,7 @@ const buildWorkflow = (order, definitions, options = {}) => {
           ? "PARTIALLY PAID"
           : String(order.paymentStatus || "UNPAID").toUpperCase();
   const canConfirmSchedule =
-    canWrite &&
+    canUpdateOrder &&
     !isTerminal &&
     (flow !== "SITE_VISIT" ||
       currentDefinition?.isInitial ||
@@ -305,21 +333,21 @@ const buildWorkflow = (order, definitions, options = {}) => {
   const allowedActions = {
     canEdit: canWrite && !isTerminal,
     canCancel:
-      canWrite &&
+      canUpdateOrder &&
       !isTerminal &&
       transitionDefinitions.some((definition) => definition.isCancellation),
     cancelStatus:
       transitionDefinitions.find((definition) => definition.isCancellation)
         ?.code || null,
     canPay:
-      canWrite &&
+      canCreatePayment &&
       !isTerminal &&
       !isCancelled &&
       paymentPending &&
       balanceDue > 0 &&
       !quoteRequired,
     canManagePayment:
-      canWrite &&
+      canUpdatePayment &&
       !isTerminal &&
       !isCancelled &&
       paymentPending &&
@@ -330,13 +358,14 @@ const buildWorkflow = (order, definitions, options = {}) => {
     canCompleteVisit,
     canScheduleSiteVisit,
     canVisitSite:
+      canUpdateWorkflow &&
       flow === "SITE_VISIT" &&
       currentStatus === "SITE_VISIT_PENDING" &&
       Boolean(group?.date) &&
       !isTerminal,
     canInstall,
     canManageQuote:
-      canWrite &&
+      canUpdateQuote &&
       flow === "SITE_VISIT" &&
       ["QUOTED", "ASSIGNED"].includes(currentStatus) &&
       !approvedQuote &&
@@ -344,12 +373,12 @@ const buildWorkflow = (order, definitions, options = {}) => {
     canConfirmSchedule,
     canRefund,
     canReschedule:
-      canWrite &&
+      canUpdateWorkflow &&
       !isTerminal &&
       !quoteBlocksWorkflow &&
       allowedNextSteps.length > 0,
     canUpdateStatus:
-      canWrite &&
+      canUpdateOrder &&
       !isTerminal &&
       !quoteBlocksWorkflow &&
       allowedNextSteps.length > 0,

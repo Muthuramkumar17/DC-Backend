@@ -1,13 +1,27 @@
 const Invoice = require("../models/Invoice.js");
+const InvoiceConfiguration = require("../models/InvoiceConfiguration.js");
 const generateCounter = require("../utils/generateCounter.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
 
 const createInvoice = async (req, res) => {
   try {
-    const generatedCode = await generateCounter("invoice", "INV");
+    const configuration = await InvoiceConfiguration.findOne({ isActive: { $ne: false } }).sort({ createdAt: -1 }).lean();
+    const invoicePrefix = configuration?.invoicePrefix || "INV";
+    const invoiceStartNumber = Number(configuration?.invoiceStartNumber);
+    const invoiceNumberLength = Number(configuration?.invoiceNumberLength);
+    const generatedCode = await generateCounter(
+      "invoice",
+      invoicePrefix,
+      Number.isFinite(invoiceStartNumber) && invoiceStartNumber > 1
+        ? { initialSequenceValue: invoiceStartNumber - 1 }
+        : {},
+    );
+    const invoiceNumber = Number.isFinite(invoiceNumberLength) && invoiceNumberLength > 1
+      ? `${invoicePrefix}-${generatedCode.split("-").pop().padStart(invoiceNumberLength, "0")}`
+      : generatedCode;
     const item = await Invoice.create({
       ...req.body,
-      invoiceNumber: generatedCode,
+      invoiceNumber,
       createdBy: req.user?.userId || null,
     });
     return successResponse(res, item, "Invoice created successfully", 201);
