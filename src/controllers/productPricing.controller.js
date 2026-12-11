@@ -1,10 +1,22 @@
 const ProductPricing = require("../models/ProductPricing.js");
+const Tax = require("../models/Tax.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
+
+const getDefaultTaxId = async () => {
+  const tax = await Tax.findOne({
+    cgstRate: 9,
+    sgstRate: 9,
+    isActive: { $ne: false },
+  }).sort({ createdAt: 1 });
+  return tax?._id || null;
+};
 
 const createProductPricing = async (req, res) => {
   try {
+    const taxId = req.body.taxId || await getDefaultTaxId();
     const item = await ProductPricing.create({
       ...req.body,
+      taxId,
       createdBy: req.user?.userId || null,
     });
     return successResponse(res, item, "ProductPricing created successfully", 201);
@@ -64,7 +76,11 @@ const getProductPricingById = async (req, res) => {
 
 const updateProductPricing = async (req, res) => {
   try {
-    const item = await ProductPricing.findByIdAndUpdate(req.params.id, { ...req.body, updatedBy: req.user?.userId || null }, { new: true, runValidators: true });
+    const updates = { ...req.body, updatedBy: req.user?.userId || null };
+    if (!Object.prototype.hasOwnProperty.call(req.body, "taxId") || !req.body.taxId) {
+      updates.taxId = await getDefaultTaxId();
+    }
+    const item = await ProductPricing.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
     if (!item) return errorResponse(res, "ProductPricing not found", 404);
     return successResponse(res, item, "ProductPricing updated successfully");
   } catch (error) { return errorResponse(res, error.message); }

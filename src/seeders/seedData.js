@@ -114,20 +114,20 @@ module.exports = {
 
   testUsers: [
     {
-      name: "Admin Test User",
-      email: "admin.test@example.com",
+      name: "Admin",
+      email: "admin@gmail.com",
       roleName: "Admin",
       passwordEnv: "SEED_ADMIN_PASSWORD",
     },
     {
-      name: "Manager Test User",
-      email: "manager.test@example.com",
+      name: "Manager",
+      email: "manager@gmail.com",
       roleName: "Manager",
       passwordEnv: "SEED_MANAGER_PASSWORD",
     },
     {
-      name: "Technician Test User",
-      email: "technician.test@example.com",
+      name: "Technician",
+      email: "technician@gmail.com",
       roleName: "Technician",
       passwordEnv: "SEED_TECHNICIAN_PASSWORD",
     },

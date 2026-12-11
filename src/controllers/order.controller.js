@@ -28,6 +28,7 @@ const {
   isSiteVisitOrder,
 } = require("../utils/orderPaymentState.js");
 const { getSiteVisitPaymentStatus } = require("../utils/siteVisitPaymentState.js");
+const { getTaxRates } = require("../utils/taxDefaults.js");
 const { getWorkflowSnapshot } = require("../services/orderWorkflow.service.js");
 const {
   groupOrderBuckets,
@@ -523,7 +524,8 @@ const createOrderCheckout = async (req, res) => {
             ? await Tax.findOne({ _id: pricing.taxId, isActive: { $ne: false } }).session(session)
             : null;
           if (pricing.taxId && !tax) throw checkoutError(`Tax configuration for ${product.productName} is unavailable.`);
-          const taxRate = Number(tax?.cgstRate || 0) + Number(tax?.sgstRate || 0);
+          const { cgstRate, sgstRate } = getTaxRates(tax);
+          const taxRate = cgstRate + sgstRate;
           lineTax = money(unitPrice * quantity * taxRate / 100);
         }
 

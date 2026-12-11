@@ -7,6 +7,7 @@ const ProductPricing = require("../models/ProductPricing.js");
 const Tax = require("../models/Tax.js");
 const generateCounter = require("../utils/generateCounter.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
+const { getTaxRates } = require("../utils/taxDefaults.js");
 const {
   deleteProductImage,
   findProductImage,
@@ -82,8 +83,7 @@ const getCatalogOptions = async (req, res) => {
       if (!variantsByProduct.has(key)) variantsByProduct.set(key, []);
       const pricing = pricingByVariant.get(String(v._id));
       const tax = pricing?.taxId ? taxById.get(String(pricing.taxId)) : null;
-      const cgstRate = Number(tax?.cgstRate || 0);
-      const sgstRate = Number(tax?.sgstRate || 0);
+      const { cgstRate, sgstRate } = getTaxRates(tax);
       variantsByProduct.get(key).push({
         ...v,
         unitPrice: Number(pricing?.price || 0),
@@ -142,8 +142,7 @@ const getProductOptions = async (req, res) => {
       variants: variants.map((v) => {
         const pricing = pricingByVariant.get(String(v._id));
         const tax = pricing?.taxId ? taxById.get(String(pricing.taxId)) : null;
-        const cgstRate = Number(tax?.cgstRate || 0);
-        const sgstRate = Number(tax?.sgstRate || 0);
+        const { cgstRate, sgstRate } = getTaxRates(tax);
         return {
           ...v,
           unitPrice: Number(pricing?.price || 0),

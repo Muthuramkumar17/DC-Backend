@@ -235,6 +235,22 @@ test("unpaid completed orders retain payment follow-up without showing cancellat
   assert.equal(workflow.steps.at(-1).code, "PAYMENT_PENDING");
 });
 
+test("completed orders with an outstanding balance keep payment actions enabled", async () => {
+  const workflow = await getWorkflowSnapshot({
+    status: "COMPLETED",
+    totalAmount: 1500,
+    paidAmount: 25,
+    paymentStatus: "PENDING",
+  }, { definitions, canWrite: true, payments: [{ amount: 25 }] });
+
+  assert.equal(workflow.isTerminal, true);
+  assert.equal(workflow.payment.paidAmount, 25);
+  assert.equal(workflow.payment.balanceDue, 1475);
+  assert.equal(workflow.payment.isSettled, false);
+  assert.equal(workflow.allowedActions.canPay, true);
+  assert.equal(workflow.allowedActions.canManagePayment, true);
+});
+
 test("terminal status suppresses mutation actions and stays explicit in the snapshot", async () => {
   const workflow = await getWorkflowSnapshot({
     status: "COMPLETED",

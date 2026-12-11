@@ -1,9 +1,12 @@
 const Tax = require("../models/Tax.js");
 const { successResponse, errorResponse } = require("../utils/response.js");
+const { DEFAULT_CGST_RATE, DEFAULT_SGST_RATE } = require("../utils/taxDefaults.js");
 
 const createTax = async (req, res) => {
   try {
     const item = await Tax.create({
+      cgstRate: req.body.cgstRate ?? DEFAULT_CGST_RATE,
+      sgstRate: req.body.sgstRate ?? DEFAULT_SGST_RATE,
       ...req.body,
       createdBy: req.user?.userId || null,
     });

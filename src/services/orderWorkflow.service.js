@@ -341,14 +341,14 @@ const buildWorkflow = (order, definitions, options = {}) => {
         ?.code || null,
     canPay:
       canCreatePayment &&
-      !isTerminal &&
+      (!isTerminal || (isCompleted && paymentPending)) &&
       !isCancelled &&
       paymentPending &&
       balanceDue > 0 &&
       !quoteRequired,
     canManagePayment:
       canUpdatePayment &&
-      !isTerminal &&
+      (!isTerminal || (isCompleted && paymentPending)) &&
       !isCancelled &&
       paymentPending &&
       balanceDue > 0 &&
