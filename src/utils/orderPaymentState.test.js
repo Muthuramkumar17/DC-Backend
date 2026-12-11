@@ -2,53 +2,61 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   getOrderPaidAmount,
-  getOrderStatusAfterPayment,
-  getOrderStatusAfterPaymentGuard,
+  getSequentialWorkflowError,
   hasOutstandingOrderPayment,
 } = require("./orderPaymentState.js");
 
-test("holds regular completed orders at payment pending while a balance remains", () => {
-  const order = { totalAmount: 1600, paidAmount: 0, status: "IN_PROGRESS" };
+test("workflow transitions follow fulfillment steps without payment stages", () => {
+  const status = (code, flow, sequence) => ({
+    code,
+    trackingSteps: [{ flow, sequence }],
+  });
 
-  assert.equal(hasOutstandingOrderPayment(order), true);
-  assert.equal(getOrderStatusAfterPaymentGuard(order, "COMPLETED"), "PAYMENT_PENDING");
+  assert.equal(
+    getSequentialWorkflowError(
+      status("SITE_VISIT_PENDING", "SITE_VISIT", 1),
+      status("QUOTED", "SITE_VISIT", 2),
+      "SITE_VISIT",
+    ),
+    null,
+  );
+  assert.equal(
+    getSequentialWorkflowError(
+      status("QUOTED", "SITE_VISIT", 2),
+      status("ASSIGNED", "SITE_VISIT", 3),
+      "SITE_VISIT",
+    ),
+    null,
+  );
+  const inProgress = status("IN_PROGRESS", "ORDER", 2);
+  const completed = status("COMPLETED", "ORDER", 3);
+  assert.equal(getSequentialWorkflowError(inProgress, completed, "ORDER"), null);
+  assert.equal(
+    getSequentialWorkflowError(inProgress, { code: "PAYMENT_PENDING", trackingSteps: [] }, "ORDER"),
+    "The order workflow is missing a configured status step.",
+  );
+  assert.equal(
+    getSequentialWorkflowError(
+      inProgress,
+      status("CANCELLED", "ORDER", 4),
+      "ORDER",
+    ),
+    null,
+  );
 });
 
-test("allows completion after payment is fully recorded", () => {
-  const order = { totalAmount: 1600, paidAmount: 600, amountReceived: 600 };
-  const payments = [{ amount: 600 }, { amount: 1000 }];
-
-  assert.equal(getOrderPaidAmount(order, payments), 1600);
-  assert.equal(hasOutstandingOrderPayment(order, payments), false);
-  assert.equal(getOrderStatusAfterPaymentGuard(order, "COMPLETED", payments), "COMPLETED");
-});
-
-test("does not change site-visit completion behavior", () => {
-  const order = {
-    requiresSiteVisit: true,
-    totalAmount: 1600,
-    paidAmount: 0,
+test("calculates outstanding payment independently from workflow status", () => {
+  const unpaidOrder = { totalAmount: 1600, paidAmount: 0, status: "IN_PROGRESS" };
+  const paidOrder = {
+    totalAmount: 1000,
+    discountAmount: 100,
+    roundOffAmount: 0,
+    paidAmount: 900,
+    status: "COMPLETED",
   };
 
-  assert.equal(getOrderStatusAfterPaymentGuard(order, "COMPLETED"), "COMPLETED");
-  assert.equal(getOrderStatusAfterPayment(order, true), null);
-});
-
-test("completes a fulfilled regular order after full payment", () => {
-  const order = {
-    status: "PAYMENT_PENDING",
-    fulfillmentGroups: [{ type: "DELIVERY", status: "COMPLETED" }],
-  };
-
-  assert.equal(getOrderStatusAfterPayment(order, true), "COMPLETED");
-  assert.equal(getOrderStatusAfterPayment(order, false), null);
-});
-
-test("does not complete a paid order before fulfillment is finished", () => {
-  const order = {
-    status: "PAYMENT_PENDING",
-    fulfillmentGroups: [{ type: "DELIVERY", status: "IN_PROGRESS" }],
-  };
-
-  assert.equal(getOrderStatusAfterPayment(order, true), null);
+  assert.equal(hasOutstandingOrderPayment(unpaidOrder), true);
+  assert.equal(getOrderPaidAmount(paidOrder, []), 900);
+  assert.equal(hasOutstandingOrderPayment(paidOrder), false);
+  assert.equal(hasOutstandingOrderPayment({ ...paidOrder, paidAmount: 899.99 }), true);
 });

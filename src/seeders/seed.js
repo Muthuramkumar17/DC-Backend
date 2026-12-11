@@ -13,6 +13,7 @@ const ProductAttribute = require("../models/ProductAttribute.js");
 const ProductAttributeValue = require("../models/ProductAttributeValue.js");
 const ProductVariant = require("../models/ProductVariant.js");
 const ProductPricing = require("../models/ProductPricing.js");
+const InvoiceConfiguration = require("../models/InvoiceConfiguration.js");
 
 const generateCounter = require("../utils/generateCounter.js");
 const generateVariantKey = require("../utils/generateVariantKey.js");
@@ -29,6 +30,44 @@ const upsertSeedItem = (Model, filter, data) =>
       runValidators: true,
     }
   );
+
+const seedTestUsers = async () => {
+  if (process.env.NODE_ENV === "production") {
+    console.log("Skipping test users in production");
+    return;
+  }
+
+  const missingPasswordEnvs = seedData.testUsers
+    .map((testUser) => testUser.passwordEnv)
+    .filter((envName) => !process.env[envName]);
+  if (missingPasswordEnvs.length > 0) {
+    throw new Error(
+      `Missing required test user password environment variables: ${missingPasswordEnvs.join(", ")}`
+    );
+  }
+
+  for (const testUser of seedData.testUsers) {
+    const role = await Role.findOne({ roleName: testUser.roleName });
+    if (!role) {
+      throw new Error(
+        `Role "${testUser.roleName}" not found while seeding test users`
+      );
+    }
+
+    let user = await User.findOne({ email: testUser.email });
+    if (!user) {
+      user = new User({ email: testUser.email });
+    }
+
+    user.name = testUser.name;
+    user.roleId = role._id;
+    user.isActive = true;
+    user.password = process.env[testUser.passwordEnv];
+    await user.save();
+  }
+
+  console.log("Test users seeded");
+};
 
 const seed = async () => {
   try {
@@ -48,26 +87,7 @@ const seed = async () => {
     }
     console.log("Roles seeded");
 
-    const adminRole = await Role.findOne({ roleName: "Admin" });
-    const existingAdmin = await User.findOne({
-      email: seedData.adminUser.email,
-    });
-
-    if (!existingAdmin) {
-      await User.create({
-        name: seedData.adminUser.name,
-        email: seedData.adminUser.email,
-        password: seedData.adminUser.password,
-        roleId: adminRole._id,
-      });
-      console.log("Admin user created");
-    } else {
-      await User.updateOne(
-        { _id: existingAdmin._id },
-        { $set: { name: seedData.adminUser.name, roleId: adminRole._id } }
-      );
-      console.log("Admin user already exists");
-    }
+    await seedTestUsers();
 
     for (const paymentMethod of seedData.paymentMethods) {
       await upsertSeedItem(
@@ -96,14 +116,26 @@ const seed = async () => {
     }
     console.log("Skills seeded");
 
+    let karnatakaTax = null;
     for (const tax of seedData.taxes) {
-      await upsertSeedItem(
+      const seededTax = await upsertSeedItem(
         Tax,
         { state: tax.state, city: tax.city },
         tax
       );
+      if (tax.state === "Karnataka") karnatakaTax = seededTax;
     }
     console.log("Taxes seeded");
+    if (!karnatakaTax) {
+      throw new Error("Karnataka tax configuration not found while seeding product variants");
+    }
+
+    await upsertSeedItem(
+      InvoiceConfiguration,
+      { isActive: true },
+      seedData.invoiceConfiguration,
+    );
+    console.log("Invoice configuration seeded");
 
     for (const productData of seedData.products) {
       const existingProduct = await Product.findOne({
@@ -276,6 +308,10 @@ const seed = async () => {
       }
 
       for (const variantCombination of combinations) {
+        const combinationValues = variantCombination
+          .map((item) => valueNamesById.get(String(item.valueId)))
+          .join("|");
+        const isInactive = pricingData.inactiveCombinations?.includes(combinationValues) || false;
         const variantPrice = variantCombination.reduce(
           (total, item) => {
             const attributeName = attributeNamesById.get(
@@ -324,16 +360,31 @@ const seed = async () => {
           );
         }
 
-        await upsertSeedItem(
-          ProductPricing,
+        await ProductPricing.updateMany(
           {
             productVariantId: variant._id,
             taxId: null,
           },
           {
+            $set: {
+              taxId: karnatakaTax._id,
+              price: variantPrice,
+              isActive: !isInactive,
+            },
+          }
+        );
+
+        await upsertSeedItem(
+          ProductPricing,
+          {
             productVariantId: variant._id,
+            taxId: karnatakaTax._id,
+          },
+          {
+            productVariantId: variant._id,
+            taxId: karnatakaTax._id,
             price: variantPrice,
-            isActive: true,
+            isActive: !isInactive,
           }
         );
       }

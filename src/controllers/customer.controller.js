@@ -1,4 +1,5 @@
 const Customer = require("../models/Customer.js");
+const Address = require("../models/Address.js");
 
 const generateCounter = require("../utils/generateCounter.js");
 
@@ -56,16 +57,78 @@ const getCustomers = async (
   res
 ) => {
   try {
-    const customers =
-      await Customer.find().sort({
-        createdAt: -1,
-      });
+    const search = String(req.query.search || "").trim();
+    const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const filter = search
+      ? {
+          $or: [
+            { fullName: { $regex: escapedSearch, $options: "i" } },
+            { mobile: { $regex: escapedSearch, $options: "i" } },
+            { alternateMobile: { $regex: escapedSearch, $options: "i" } },
+            { email: { $regex: escapedSearch, $options: "i" } },
+          ],
+        }
+      : {};
+    const hasPagination = req.query.page !== undefined || req.query.search !== undefined;
+    const requestedPage = Number(req.query.page);
+    const requestedLimit = Number(req.query.limit);
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0
+      ? Math.min(requestedLimit, 500)
+      : 20;
 
-    return successResponse(
-      res,
-      customers,
-      "Customers fetched successfully"
-    );
+    let customerQuery = Customer.find(filter).sort({ createdAt: -1, _id: -1 });
+    if (hasPagination) {
+      customerQuery = customerQuery.skip((page - 1) * limit).limit(limit);
+    } else if (Number.isSafeInteger(requestedLimit) && requestedLimit > 0) {
+      customerQuery = customerQuery.limit(Math.min(requestedLimit, 1000));
+    }
+
+    const customers = await customerQuery.lean();
+    const addresses = customers.length
+      ? await Address.find({
+          customer: { $in: customers.map((customer) => customer._id) },
+          isActive: { $ne: false },
+        })
+          .select("customer city area createdAt")
+          .sort({ createdAt: -1 })
+          .lean()
+      : [];
+    const locationByCustomer = new Map();
+    addresses.forEach((address) => {
+      const customerId = String(address.customer);
+      if (!locationByCustomer.has(customerId)) {
+        locationByCustomer.set(customerId, address);
+      }
+    });
+    const populatedCustomers = customers.map((customer) => {
+      const address = locationByCustomer.get(String(customer._id));
+      return {
+        ...customer,
+        city: address?.city || address?.area || "",
+      };
+    });
+    if (!hasPagination) {
+      return successResponse(
+        res,
+        populatedCustomers,
+        "Customers fetched successfully"
+      );
+    }
+
+    const total = await Customer.countDocuments(filter);
+
+    return res.status(200).json({
+      success: true,
+      message: "Customers fetched successfully",
+      data: populatedCustomers,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    });
   } catch (error) {
     return errorResponse(
       res,

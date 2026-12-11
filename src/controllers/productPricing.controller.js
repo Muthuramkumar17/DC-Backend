@@ -13,7 +13,9 @@ const createProductPricing = async (req, res) => {
 
 const getProductPricings = async (req, res) => {
   try {
-    const items = await ProductPricing.find()
+    const showInactive = String(req.query.includeInactive).toLowerCase() === "true";
+    const filter = { isActive: showInactive ? false : true };
+    const items = await ProductPricing.find(filter)
       .sort({ createdAt: -1 })
       .populate({
         path: "productVariantId",
@@ -43,6 +45,10 @@ const getProductPricings = async (req, res) => {
 
       return row;
     });
+
+    if (process.env.NODE_ENV !== "production") {
+      console.debug("[pricing] query", { includeInactive: req.query.includeInactive, filter, count: rows.length, active: rows.filter((row) => row.isActive === true).length, inactive: rows.filter((row) => row.isActive === false).length });
+    }
 
     return successResponse(res, rows, "ProductPricings fetched successfully");
   } catch (error) { return errorResponse(res, error.message); }

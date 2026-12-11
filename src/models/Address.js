@@ -78,6 +78,11 @@ const addressSchema = new mongoose.Schema(
       default: true,
     },
 
+    isDefault: {
+      type: Boolean,
+      default: false,
+    },
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -99,6 +104,13 @@ const addressSchema = new mongoose.Schema(
 addressSchema.index({
   customer: 1,
 });
+addressSchema.index(
+  { customer: 1, isDefault: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isDefault: true, isActive: true },
+  }
+);
 
 module.exports = mongoose.model(
   "Address",

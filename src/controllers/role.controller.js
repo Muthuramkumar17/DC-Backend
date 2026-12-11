@@ -5,8 +5,7 @@ const { successResponse, errorResponse } = require("../utils/response.js");
 // Create Role
 const createRole = async (req, res) => {
   try {
-    const { roleName, description, canView, canCreate, canUpdate, canDelete } =
-      req.body;
+    const { roleName, description, permissions } = req.body;
 
     const existingRole = await Role.findOne({
       roleName,
@@ -19,10 +18,7 @@ const createRole = async (req, res) => {
     const role = await Role.create({
       roleName,
       description,
-      canView,
-      canCreate,
-      canUpdate,
-      canDelete,
+      permissions,
     });
 
     return successResponse(res, role, "Role created successfully", 201);
@@ -60,7 +56,13 @@ const getRoleById = async (req, res) => {
 // Update Role
 const updateRole = async (req, res) => {
   try {
-    const role = await Role.findByIdAndUpdate(req.params.id, req.body, {
+    const allowedFields = ["roleName", "description", "permissions"];
+    const updates = Object.fromEntries(
+      Object.entries(req.body || {}).filter(([key]) =>
+        allowedFields.includes(key),
+      ),
+    );
+    const role = await Role.findByIdAndUpdate(req.params.id, updates, {
       returnDocument: "after",
       runValidators: true,
     });

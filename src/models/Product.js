@@ -14,6 +14,12 @@ const productSchema = new mongoose.Schema(
       trim: true,
     },
 
+    hsnSac: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
     description: {
       type: String,
       default: null,
